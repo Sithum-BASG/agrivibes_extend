@@ -13,7 +13,7 @@ WINDOW_WEEKS = 6  # weeks_ago runs 0 (this week) to 5
 
 _THIS_WEEK = {"this_week", "this week", "latest"}
 _LAST_WEEK = {"last_week", "last week"}
-_N_WEEKS_AGO = re.compile(r"(\d+)[ _]weeks?[ _]ago")
+_N_WEEKS_AGO = re.compile(r"(\d{1,2})[ _]weeks?[ _]ago")
 _ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
