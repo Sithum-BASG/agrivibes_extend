@@ -72,8 +72,11 @@ class FakeReranker:
 FAKE_FIELDSAT_INSTRUCTIONS = "Call list_fields to find a field ID."
 
 # The fields FieldSat's demo mode knows, including its verification fields (Lesson 3 added INJECT).
+# Kala Wewa and Sammanthurai report the same numbers as Minneriya.
 FIELDS = {
     "SL-PADDY-MINNERIYA": "Minneriya Paddy Fields",
+    "SL-PADDY-KALA-WEWA": "Kala Wewa Paddy Fields",
+    "SL-PADDY-SAMMANTHURAI": "Sammanthurai Paddy Fields",
     "SL-PADDY-POOR": "Poor-quality verification field",
     "SL-PADDY-SAT-FAIL": "Satellite-failure verification field",
     "SL-PADDY-WEATHER-FAIL": "Weather-failure verification field",
