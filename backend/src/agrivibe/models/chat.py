@@ -12,7 +12,11 @@ class ChatRequest(BaseModel):
     user_id: str = Field(
         min_length=1,
         max_length=100,
-        description="Who is asking. A real app takes this from the login; here the client sends it.",
+        pattern=r"^[A-Za-z0-9_-]+$",
+        description=(
+            "Who is asking: letters, digits, '-' and '_'. A real app takes this from the login; "
+            "here the client sends it."
+        ),
         examples=["farmer-001"],
     )
     thread_id: str | None = Field(
@@ -53,6 +57,17 @@ class ChatResponse(BaseModel):
         description=(
             "What each specialist reported for this message, by name: weather, farm_context, knowledge, market."
         )
+    )
+    memory: dict[str, str] | None = Field(
+        default=None,
+        description=(
+            "The facts saved about the farmer after this turn: field_id, variety, sowing_date, updated_at. "
+            "None when nothing is saved or memory could not be read."
+        ),
+    )
+    memory_changes: list[str] = Field(
+        default_factory=list,
+        description="What this turn changed in the saved facts, for example \"variety: Bg 300 → Bg 352\".",
     )
     trace_id: str | None = Field(
         default=None, description="The Langfuse trace of this turn. Send it to POST /feedback. None without tracing."

@@ -157,21 +157,24 @@ def test_a_new_message_clears_findings_but_keeps_requirements(client, vector_sto
 
 
 def test_the_farm_is_remembered_in_a_new_conversation(client, vector_store):
-    replies = dict(FIELD_STATE)
-    replies["orchestrator"] = FIELD_STATE["orchestrator"] + [
-        AIMessage(content="Hello again."),
-        AIMessage(content="Hello."),
-    ]
-    _, models = use_orchestrator(vector_store, **replies)
+    _, models = use_orchestrator(
+        vector_store,
+        orchestrator=[
+            calls(("save_farmer_facts", {"field_id": MINNERIYA})),
+            AIMessage(content="Noted."),
+            AIMessage(content="Hello again."),
+            AIMessage(content="Hello."),
+        ],
+    )
 
-    chat(client, "Is my Minneriya field stressed?", user_id="farmer-001")
+    chat(client, "My field is the Minneriya one.", user_id="farmer-001")
     chat(client, "Hi", user_id="farmer-001")  # a new thread, same farmer
     chat(client, "Hi", user_id="farmer-002")  # a new thread, another farmer
 
     same_farmer = models["orchestrator"].received[-2][0].text  # the system prompt of each call
     other_farmer = models["orchestrator"].received[-1][0].text
-    assert f"This farmer's saved field is {MINNERIYA} (paddy)" in same_farmer
-    assert "This farmer's saved field" not in other_farmer
+    assert f"This farmer's saved facts: field {MINNERIYA}." in same_farmer
+    assert "This farmer's saved facts" not in other_farmer
 
 
 # The Advisory Agent
@@ -215,3 +218,11 @@ def test_a_decision_ends_with_the_advisory_agent(client, vector_store):
     assert "weather:\n46 mm of rain expected in 48 hours.\nData: {" in sent
     assert '"heavy_rain_expected": true' in sent
     assert f"knowledge:\nDo not spray before rain. [{passage}]" in sent
+
+
+def test_user_id_with_dot_is_rejected(client, vector_store):
+    use_orchestrator(vector_store)
+
+    for user_id in ("a.b", "farmer 1"):
+        response = client.post("/chat", json={"message": "Hi", "user_id": user_id})
+        assert response.status_code == 422

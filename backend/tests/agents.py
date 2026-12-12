@@ -47,6 +47,7 @@ in `market_agent`, since `market` is the server.
     specialist_guards = specialist_guardrails(settings) if settings else []
     market = market if market is not None else MarketTools(fake_market())
     market_tool = make_market_tool(market, lambda m: build_market_agent(models["market_agent"], m, specialist_guards))
+    store = store if store is not None else InMemoryStore()
     agent = build_orchestrator(
         models["orchestrator"],
         fieldsat,
@@ -55,11 +56,11 @@ in `market_agent`, since `market` is the server.
         build_fieldoracle_agent(models["knowledge"], vector_store),
         build_advisory_agent(models["advisory"], advisory_guardrails(settings) if settings else []),
         checkpointer=InMemorySaver(),
-        store=store if store is not None else InMemoryStore(),
+        store=store,
         guardrails=orchestrator_guardrails(settings, moderate) if settings else [],
         market_tool=market_tool,
     )
-    service = ChatService(agent)
+    service = ChatService(agent, store=store)
     app.dependency_overrides[get_chat_service] = lambda: service
     return agent, models
 

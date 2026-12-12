@@ -10,6 +10,7 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_core.vectorstores import InMemoryVectorStore
+from langgraph.store.memory import InMemoryStore
 from pydantic import Field
 
 from agrivibe.core.mcp import FieldSat, MarketTools, load_fieldsat
@@ -31,6 +32,13 @@ class FakeVectorStore(InMemoryVectorStore):
             filter = matches
 
         return super().similarity_search_with_score(query, k=k, filter=filter, **kwargs)
+
+
+class BrokenStore(InMemoryStore):
+    """A store whose database is down: every async call raises, as Postgres does when it can't be reached."""
+
+    async def abatch(self, ops):
+        raise ConnectionError("db down")
 
 
 class ScriptedChatModel(BaseChatModel):
