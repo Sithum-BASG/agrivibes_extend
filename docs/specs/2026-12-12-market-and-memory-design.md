@@ -26,6 +26,7 @@ The code is written with AI. Sithum reviews and merges one pull request per step
 | D4 | Persistence scope | **Facts only.** No persistent checkpointer (a stretch item). |
 | D5 | Hosting | **AWS EC2** |
 | D6 | Stretch items | Skipped (they earn no marks), except Case 1's "market report in findings", which falls out of the design for free |
+| D7 | Keyed steps (real-model evals, baseline re-recording, full set with Pinecone, PDF upload, EC2 deploy over SSH, manual evaluation runs) | **Run by the builder through Remote Control on Sithum's Windows PC**, using Sithum's local `.env` files and SSH key. Keys never leave the PC, and SSH to EC2 comes from Sithum's IP, so the security group stays tight. Sithum approves the Remote Control prompt and keeps the PC on during those steps. |
 
 ## 3. Goals, non-goals, anti-goals
 
@@ -428,7 +429,13 @@ unchanged, and `gate.toml` is untouched.
   plus a "change this live" drill (for example: add a third variety, widen the market week window, or
   add a new fact field such as extent in hectares).
 
-## 12. Delivery order (one PR each, from `main`, Sithum merges)
+## 12. Delivery order (one PR each, stacked, Sithum merges in order)
+
+**Branching (D8, Sithum's choice): one branch per PR, stacked.** PR 1 uses `feature/pr01-setup`
+(based on `main`). Each later PR branches from the previous PR's branch (`feature/pr02-market-mcp`,
+`feature/pr03-market-agent`, ...), so work continues while earlier PRs wait for review. Each PR targets
+the previous PR's branch. When Sithum merges a PR into `main`, the next PR is retargeted to `main` and
+rebased if needed. Sithum merges strictly in order. CI runs on every PR.
 | PR | Content | Day |
 |---|---|---|
 | 1 | Setup: root `.env.example` (Langfuse, Postgres vars), `docs/` skeleton | Sat 12 |
@@ -444,10 +451,18 @@ unchanged, and `gate.toml` is untouched.
 | 11 | `docs/extension.md`, `docs/demo-script.md`, README updates | Tue 15 |
 | - | Sithum records the demo, final checks, submits | Wed 16 |
 
-**Sithum's own actions** (no code): get keys (OpenAI, Pinecone, Copernicus, Langfuse); set the OpenAI
-spending limit; add `OPENAI_API_KEY` to GitHub Actions secrets; upload the sample PDFs; create the
-AWS budget, EC2 instance, security group and Elastic IP; run the manual evaluation (the script helps);
-record the demo; submit the repo link and URL; keep the server running until the viva.
+**Sithum's own actions** (account, billing and security steps that only the owner should take): get
+keys (OpenAI, Pinecone, Copernicus, Langfuse) into local `.env` files on the PC; set the OpenAI
+spending limit; add `OPENAI_API_KEY` to GitHub Actions secrets; create the AWS budget alert, EC2
+instance, key pair, security group and Elastic IP (the deployment guide gives the exact clicks);
+review and merge each PR; judge pass/fail in the manual table; record the demo; submit the repo link
+and URL; keep the server running until the viva.
+
+**Done by the builder through Remote Control on Sithum's PC (D7):** uploading the sample PDFs, the
+real-model eval runs and baseline re-recording, the full set with Pinecone, the first deploy and the
+redeploys over SSH, the Langfuse check, and running `scripts/manual_eval.py` on the server.
+The PC needs Git, uv, Docker Desktop (optional, for a local compose test) and OpenSSH, which Windows
+already has.
 
 ## 13. Spec traceability
 
