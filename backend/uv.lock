@@ -23,6 +23,7 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "fastapi", extra = ["standard"] },
+    { name = "httpx" },
     { name = "langchain", extra = ["mcp"] },
     { name = "langchain-openai" },
     { name = "langchain-pinecone" },
@@ -43,6 +44,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "fastapi", extras = ["standard"], specifier = ">=0.142.2" },
+    { name = "httpx", specifier = ">=0.28" },
     { name = "langchain", extras = ["mcp"], specifier = ">=1.4.3" },
     { name = "langchain-openai", specifier = ">=1.6" },
     { name = "langchain-pinecone", specifier = ">=0.2.13" },

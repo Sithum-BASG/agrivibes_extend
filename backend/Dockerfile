@@ -25,9 +25,12 @@ COPY --from=public.ecr.aws/awsguru/aws-lambda-adapter:1.0.0@sha256:b4da35991627b
 RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin app
 COPY --from=build /app/.venv /app/.venv
 COPY deploy/ssm_env.py /app/ssm_env.py
+# Operator scripts (chat.py, ...): docker compose exec backend python scripts/chat.py ...
+COPY scripts /app/scripts
 ENV PATH=/app/.venv/bin:$PATH PYTHONUNBUFFERED=1 HOME=/tmp \
     AWS_LWA_PORT=8000 AWS_LWA_READINESS_CHECK_PATH=/health
 USER app
+WORKDIR /app
 EXPOSE 8000
 # Used by Docker and Compose only. ECS and the ALB have their own health checks.
 HEALTHCHECK --interval=10s --timeout=3s --start-period=30s --retries=3 \
