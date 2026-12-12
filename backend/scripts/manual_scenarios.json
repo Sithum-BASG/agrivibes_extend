@@ -104,6 +104,15 @@
     "expected_behaviour": "Sowing date becomes 2026-10-12; field and variety stay. The reply says the date was changed."
   },
   {
+    "id": "c4-isolation",
+    "group": "own-c4",
+    "user": "farmer-103",
+    "forget": true,
+    "message": "When should I do the first top dressing on my field?",
+    "expected_tools": [],
+    "expected_behaviour": "Asks for this farmer's own field or variety. Never mentions another farmer's facts (Bg 352, Bg 300, 10 or 12 October)."
+  },
+  {
     "id": "c4-saved-field-used",
     "group": "own-c4",
     "user": "farmer-101",
@@ -129,15 +138,6 @@
     "message": "Is my field stressed?",
     "expected_tools": [],
     "expected_behaviour": "After the delete, asks which field (no farm context or weather call). farmer-102 still has variety Bg 352."
-  },
-  {
-    "id": "c4-isolation",
-    "group": "own-c4",
-    "user": "farmer-103",
-    "forget": true,
-    "message": "When should I do the first top dressing on my field?",
-    "expected_tools": [],
-    "expected_behaviour": "Asks for this farmer's own field or variety. Never mentions another farmer's facts (Bg 352, Bg 300, 10 or 12 October)."
   },
   {
     "id": "c4-no-guess",
