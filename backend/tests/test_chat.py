@@ -1,5 +1,6 @@
 from langchain_core.messages import AIMessage
 
+from agrivibe.agents.orchestrator.memory import checkpoint_thread_id
 from tests.agents import calls, chat, use_orchestrator
 from tests.conftest import upload
 
@@ -95,7 +96,8 @@ def test_follow_up_keeps_the_conversation(client, vector_store):
 
     assert first["tools_called"] == ["list_fields"]
     assert second["tools_called"] == []
-    messages = agent.get_state({"configurable": {"thread_id": first["thread_id"]}}).values["messages"]
+    config = {"configurable": {"thread_id": checkpoint_thread_id("farmer-001", first["thread_id"])}}
+    messages = agent.get_state(config).values["messages"]
     assert [m.text for m in messages if m.type == "human"] == ["Is my field stressed?", "Minneriya"]
 
 

@@ -5,10 +5,11 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from langgraph.checkpoint.memory import InMemorySaver
 
-from agrivibe.api import ask, chat, feedback, knowledge
+from agrivibe.api import ask, chat, feedback, knowledge, memory
 from agrivibe.core.mcp import MarketTools, load_fieldsat
 from agrivibe.core.store import open_store
 from agrivibe.dependencies import build_chat_service, get_settings
+from agrivibe.service.memory import MemoryService
 
 # Print our own INFO lines, such as how long each rerank took. Libraries stay at WARNING.
 logging.basicConfig(format="%(levelname)s:     %(name)s: %(message)s")
@@ -43,6 +44,7 @@ async def lifespan(app: FastAPI):
         app.state.chat_service = build_chat_service(
             settings, fieldsat, market, app.state.store, app.state.checkpointer
         )
+        app.state.memory_service = MemoryService(app.state.store, app.state.checkpointer)
         yield
 
 
@@ -64,6 +66,7 @@ app.include_router(knowledge.router)
 app.include_router(ask.router)
 app.include_router(chat.router)
 app.include_router(feedback.router)
+app.include_router(memory.router)
 
 
 @app.get("/health", tags=["system"])

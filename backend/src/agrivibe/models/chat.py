@@ -4,6 +4,10 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+# Letters, digits, "-" and "_". The Postgres store rejects a "." in a namespace, and a ":"
+# would make the checkpointer's per-farmer keys ambiguous.
+USER_ID_PATTERN = r"^[A-Za-z0-9_-]+$"
+
 
 class ChatRequest(BaseModel):
     """A message from the farmer to AgriVibe."""
@@ -12,7 +16,7 @@ class ChatRequest(BaseModel):
     user_id: str = Field(
         min_length=1,
         max_length=100,
-        pattern=r"^[A-Za-z0-9_-]+$",
+        pattern=USER_ID_PATTERN,
         description=(
             "Who is asking: letters, digits, '-' and '_'. A real app takes this from the login; "
             "here the client sends it."

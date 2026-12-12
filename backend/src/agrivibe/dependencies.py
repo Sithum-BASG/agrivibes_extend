@@ -41,6 +41,7 @@ from agrivibe.db.vectorstore import create_vector_store
 from agrivibe.service.answering import AnswerService
 from agrivibe.service.chatting import ChatService
 from agrivibe.service.knowledge import KnowledgeService
+from agrivibe.service.memory import MemoryService
 
 
 @lru_cache
@@ -169,3 +170,8 @@ def build_chat_service(
 def get_chat_service(request: Request) -> ChatService:
     """Returns the chat service the lifespan built at startup."""
     return request.app.state.chat_service
+
+
+def get_memory_service(request: Request) -> MemoryService:
+    """Returns the memory service the lifespan built at startup."""
+    return request.app.state.memory_service
