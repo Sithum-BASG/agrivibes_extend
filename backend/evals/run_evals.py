@@ -4,7 +4,8 @@
     uv run python -m evals.run_evals --set full --runs 1   # everything
     uv run python -m evals.run_evals --set smoke --runs 2 --no-langfuse   # what CI runs
 
-Each answer gets deterministic checks first (trajectory, forbidden tools/text, step budget), then the judge.
+Each answer gets deterministic checks first (trajectory, required and forbidden tools, forbidden text, step
+budget), then the judge.
 An item passes a run only if every check passes. With Langfuse keys, the golden set is uploaded as the
 dataset `agrivibe-golden` and each run is a Langfuse experiment run you can compare in the UI.
 Writes evals/results/latest.json for evals.gate.
@@ -23,7 +24,15 @@ from langfuse.langchain import CallbackHandler
 
 from agrivibe.core.tracing import create_langfuse
 from agrivibe.dependencies import get_settings
-from evals.harness import Item, build_service, deterministic_checks, evidence_text, load_items, pinecone_available
+from evals.harness import (
+    Item,
+    World,
+    build_world,
+    deterministic_checks,
+    evidence_text,
+    load_items,
+    pinecone_available,
+)
 from evals.judge import Judge
 
 DATASET = "agrivibe-golden"
@@ -31,14 +40,26 @@ RESULTS = Path(__file__).parent / "results"
 
 
 class Runner:
-    """Answers and scores golden items, with the agents and judge built once (in the one event loop we use)."""
+    """Answers and scores golden items, with the agents and judge built once (in the one event loop we use).
 
-    def __init__(self, service, judge: Judge, settings, langfuse=None):
-        self.service, self.judge, self.settings, self.langfuse = service, judge, settings, langfuse
+    The usual world has the market server up. The world with it down is built the first time an item needs it.
+    """
+
+    def __init__(self, world: World, judge: Judge, settings, langfuse=None, use_pinecone: bool = False):
+        self.judge, self.settings, self.langfuse, self.use_pinecone = judge, settings, langfuse, use_pinecone
+        self.worlds: dict[bool, World] = {True: world}  # keyed by whether the market server is up
+        self._building = asyncio.Lock()  # concurrent items needing the down world build it once
+
+    async def world_for(self, item: Item) -> World:
+        market_up = "market" not in item.services_down
+        async with self._building:
+            if market_up not in self.worlds:
+                self.worlds[market_up] = await build_world(self.settings, self.use_pinecone, market_up=market_up)
+        return self.worlds[market_up]
 
     async def answer(self, item: Item, tag: str) -> dict:
         """Runs one golden question through AgriVibe. Traced into the current experiment item when on Langfuse."""
-        service = self.service
+        service = (await self.world_for(item)).chat
         if self.langfuse is not None:
             # A plain handler nests under the experiment item's span. Safe without a lock: chat() reads
             # service.tracer before its first await, so concurrent items can't swap it mid-call.
@@ -118,8 +139,9 @@ def upload_golden(langfuse, items: list[Item]) -> None:
     for item in items:
         langfuse.create_dataset_item(
             dataset_name=DATASET, id=item.id, input={"question": item.input},
-            expected_output={"rubric": item.rubric, "trajectory": item.trajectory, "must_not": item.must_not},
-            metadata={"tags": item.tags},
+            expected_output={"rubric": item.rubric, "trajectory": item.trajectory, "must_call": item.must_call,
+                             "must_not": item.must_not},
+            metadata={"tags": item.tags, "services_down": item.services_down},
         )
 
 
@@ -156,8 +178,9 @@ async def main(args) -> None:
     if not use_pinecone:
         items = [i for i in items if "knowledge" not in i.tags]
     langfuse = None if args.no_langfuse else create_langfuse(settings)
-    service = await build_service(settings, use_pinecone)
-    runner = Runner(service, Judge(settings.judge_model, settings.openai_api_key.get_secret_value()), settings, langfuse)
+    world = await build_world(settings, use_pinecone)
+    judge = Judge(settings.judge_model, settings.openai_api_key.get_secret_value())
+    runner = Runner(world, judge, settings, langfuse, use_pinecone=use_pinecone)
     if langfuse is not None:
         upload_golden(langfuse, items)
     label = args.run_name or datetime.now().astimezone().strftime("%H%M%S")
