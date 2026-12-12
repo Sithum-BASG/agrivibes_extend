@@ -15,9 +15,10 @@ from agrivibe.agents.orchestrator.tools import make_market_tool
 from agrivibe.agents.weather import build_weather_agent
 from agrivibe.core.guardrails import advisory_guardrails, orchestrator_guardrails, specialist_guardrails
 from agrivibe.core.mcp import MarketTools
-from agrivibe.dependencies import get_chat_service
+from agrivibe.dependencies import get_chat_service, get_memory_service
 from agrivibe.main import app
 from agrivibe.service.chatting import ChatService
+from agrivibe.service.memory import MemoryService
 from tests.fakes import ScriptedChatModel, fake_market, load_fake_fieldsat
 
 
@@ -35,8 +36,8 @@ def use_orchestrator(vector_store, settings=None, moderate=None, market=None, st
     Pass `settings` to add the guardrails those settings ask for (Lesson 3), and `moderate`
     to stand in for the moderation model. `market` defaults to the fake market server, not yet
     loaded: ask_market_agent loads it on first use, as the app does. `store` is the farmers'
-    long-term memory, a fresh InMemoryStore by default. The Market Agent's scripted replies go
-in `market_agent`, since `market` is the server.
+    long-term memory, a fresh InMemoryStore by default; GET and DELETE /memory use it too.
+    The Market Agent's scripted replies go in `market_agent`, since `market` is the server.
 
     Returns the orchestrator and the scripted models by name, so a test can read what
     each model was sent.
@@ -48,6 +49,7 @@ in `market_agent`, since `market` is the server.
     market = market if market is not None else MarketTools(fake_market())
     market_tool = make_market_tool(market, lambda m: build_market_agent(models["market_agent"], m, specialist_guards))
     store = store if store is not None else InMemoryStore()
+    checkpointer = InMemorySaver()
     agent = build_orchestrator(
         models["orchestrator"],
         fieldsat,
@@ -55,13 +57,15 @@ in `market_agent`, since `market` is the server.
         build_farm_context_agent(models["farm_context"], fieldsat, specialist_guards),
         build_fieldoracle_agent(models["knowledge"], vector_store),
         build_advisory_agent(models["advisory"], advisory_guardrails(settings) if settings else []),
-        checkpointer=InMemorySaver(),
+        checkpointer=checkpointer,
         store=store,
         guardrails=orchestrator_guardrails(settings, moderate) if settings else [],
         market_tool=market_tool,
     )
     service = ChatService(agent, store=store)
+    memory_service = MemoryService(store, checkpointer)
     app.dependency_overrides[get_chat_service] = lambda: service
+    app.dependency_overrides[get_memory_service] = lambda: memory_service
     return agent, models
 
 

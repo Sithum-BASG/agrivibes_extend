@@ -103,15 +103,17 @@ def run_config(
     tracer: BaseCallbackHandler | None,
     user_id: str | None = None,
     tags: list[str] | None = None,
+    session_id: str | None = None,
 ) -> RunnableConfig:
     """The config for one agent run: the thread to continue and, when tracing is on, Langfuse.
 
     Args:
         name: The trace's name in Langfuse, for example "chat".
-        thread_id: The conversation. It is also the Langfuse session, so a chat's turns are grouped.
+        thread_id: The checkpointer's key for the conversation.
         tracer: A Langfuse handler, or None.
         user_id: The farmer, shown as the trace's user in Langfuse.
         tags: Trace tags, for example ["guardrails:on"], to filter by in Langfuse.
+        session_id: The Langfuse session, so a chat's turns are grouped. Defaults to `thread_id`.
 
     Returns:
         The config to pass to `invoke` or `ainvoke`.
@@ -119,7 +121,7 @@ def run_config(
     config: RunnableConfig = {"configurable": {"thread_id": thread_id}, "run_name": name}
     if tracer is not None:
         config["callbacks"] = [tracer]
-        config["metadata"] = {"langfuse_session_id": thread_id}
+        config["metadata"] = {"langfuse_session_id": session_id or thread_id}
         if user_id:
             config["metadata"]["langfuse_user_id"] = user_id
         if tags:

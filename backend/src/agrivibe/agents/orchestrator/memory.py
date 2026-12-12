@@ -2,7 +2,8 @@
 
 - Context (`FarmerContext`): who is asking. The app passes it with every run. Agents read it
   and never change it.
-- State (`AgriVibeState`): one conversation, saved per thread_id by the checkpointer.
+- State (`AgriVibeState`): one conversation, saved by the checkpointer under
+  `checkpoint_thread_id(user_id, thread_id)`.
   `messages` belong to the orchestrator alone. `requirements` and `findings` are the shared
   workflow state: specialist tools read the requirements and write their findings.
 - Store: what outlives a conversation. Each farmer's stated facts (field, variety, sowing date),
@@ -34,6 +35,16 @@ def facts_namespace(user_id: str) -> tuple[str, ...]:
 def threads_namespace(user_id: str) -> tuple[str, ...]:
     """Where the list of one farmer's conversations lives in the store."""
     return ("farmers", user_id, "threads")
+
+
+def checkpoint_thread_id(user_id: str, thread_id: str) -> str:
+    """The checkpointer's key for one farmer's conversation.
+
+    The farmer's thread_id is chosen by the client, so it is scoped by user_id: a farmer who
+    sends another farmer's thread_id starts a fresh conversation instead of reading theirs.
+    A user_id never contains ":", so two farmers can never share a key.
+    """
+    return f"{user_id}:{thread_id}"
 
 
 class FarmerFacts(TypedDict, total=False):

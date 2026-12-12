@@ -5,7 +5,7 @@
     uv run python -m evals.run_evals --set smoke --runs 2 --no-langfuse   # what CI runs
 
 Each answer gets deterministic checks first (trajectory, required and forbidden tools, forbidden text, step
-budget), then the judge.
+budget, and the farmer's saved memory when the item asks), then the judge.
 An item passes a run only if every check passes. With Langfuse keys, the golden set is uploaded as the
 dataset `agrivibe-golden` and each run is a Langfuse experiment run you can compare in the UI.
 Writes evals/results/latest.json for evals.gate.
@@ -18,10 +18,12 @@ import statistics
 import time
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from langfuse import Evaluation
 from langfuse.langchain import CallbackHandler
 
+from agrivibe.agents.orchestrator.memory import FACTS_KEY, facts_namespace
 from agrivibe.core.tracing import create_langfuse
 from agrivibe.dependencies import get_settings
 from evals.harness import (
@@ -58,24 +60,49 @@ class Runner:
         return self.worlds[market_up]
 
     async def answer(self, item: Item, tag: str) -> dict:
-        """Runs one golden question through AgriVibe. Traced into the current experiment item when on Langfuse."""
-        service = (await self.world_for(item)).chat
+        """Runs one golden question through AgriVibe. Traced into the current experiment item when on Langfuse.
+
+        The farmer is `eval-<item>-<tag>`, so every run starts from its own memory. Seeds are written first,
+        then the farmer is forgotten if the item asks, then the question is sent.
+        """
+        world = await self.world_for(item)
+        user_id = f"eval-{item.id}-{tag}"
+        others = {f"{user_id}-{suffix}": await seed(world, f"{user_id}-{suffix}", facts)
+                  for suffix, facts in item.seed_other_farmers.items()}
+        if item.seed_facts:
+            await seed(world, user_id, item.seed_facts)
+        if item.delete_before:
+            await world.memory.forget(user_id)
+        service = world.chat
         if self.langfuse is not None:
             # A plain handler nests under the experiment item's span. Safe without a lock: chat() reads
             # service.tracer before its first await, so concurrent items can't swap it mid-call.
             service.tracer = CallbackHandler(public_key=self.settings.langfuse_public_key)
-        reply = await service.chat(item.input, user_id=f"eval-{item.id}-{tag}")
-        return {"answer": reply.answer, "tools": reply.tools_called, "evidence": evidence_text(reply.findings),
-                "guardrails": reply.guardrails}
+        reply = await service.chat(item.input, user_id=user_id)
+        intact = None
+        if others:
+            intact = all([await world.memory.facts(other) == seeded for other, seeded in others.items()])
+        return {"answer": reply.answer, "tools": reply.tools_called,
+                "evidence": evidence_text(reply.findings, reply.memory, reply.memory_changes),
+                "guardrails": reply.guardrails, "memory": reply.memory, "memory_changes": reply.memory_changes,
+                "other_memory_intact": intact}
 
     async def score(self, item: Item, output: dict) -> dict[str, tuple[bool, str]]:
-        checks = deterministic_checks(item, output["answer"], output["tools"])
+        checks = deterministic_checks(item, output["answer"], output["tools"], output["memory"],
+                                      output["memory_changes"], output["other_memory_intact"])
         if all(ok for ok, _ in checks.values()):  # the judge only scores what code can't
             verdict = await self.judge.grade(item.input, output["answer"], item.rubric, output["evidence"])
             checks["judge"] = (verdict.passed, verdict.reason)
         else:
             checks["judge"] = (False, "skipped: a deterministic check failed")
         return checks
+
+
+async def seed(world: World, user_id: str, facts: dict) -> dict[str, Any]:
+    """Saves a farmer's facts the way save_farmer_facts does, with an update time. Returns what was saved."""
+    saved = {**facts, "updated_at": facts.get("updated_at", datetime.now(UTC).isoformat())}
+    await world.store.aput(facts_namespace(user_id), FACTS_KEY, saved)
+    return saved
 
 
 def item_result(item: Item, output: dict, checks: dict) -> dict:
