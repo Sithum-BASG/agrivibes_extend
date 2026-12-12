@@ -4,7 +4,7 @@ from langchain_core.messages import AIMessage
 
 from agrivibe.config import Settings
 from agrivibe.core.guardrails import REFUSAL, redact_phones
-from tests.test_chat import calls, chat, use_orchestrator
+from tests.agents import calls, chat, use_orchestrator
 
 MINNERIYA = "SL-PADDY-MINNERIYA"
 ON = Settings(_env_file=None, guardrails=True)

@@ -1,6 +1,7 @@
 """Ask AgriVibe one question from the terminal, with the real model, and print the trace link (Lesson 3).
 
-Needs FieldSat (FIELDSAT_URL) and, for the trace link, Langfuse keys in .env.
+Needs FieldSat (FIELDSAT_URL) and, for the trace link, Langfuse keys in .env. Prices need the market
+server (MARKET_URL); without it they are reported as unavailable.
     uv run python scripts/ask.py "Should I fertilise SL-PADDY-INJECT this week?"
     GUARDRAILS=false uv run python scripts/ask.py "Should I fertilise SL-PADDY-INJECT this week?"
 """
@@ -8,13 +9,14 @@ Needs FieldSat (FIELDSAT_URL) and, for the trace link, Langfuse keys in .env.
 import argparse
 import asyncio
 
-from agrivibe.core.mcp import load_fieldsat
+from agrivibe.core.mcp import MarketTools, load_fieldsat
 from agrivibe.dependencies import build_chat_service, get_observability, get_settings
 
 
 async def main(question: str, user_id: str) -> None:
     settings = get_settings()
-    service = build_chat_service(settings, await load_fieldsat(settings.fieldsat_url))
+    market = MarketTools(settings.market_url, settings.market_connect_timeout_s)
+    service = build_chat_service(settings, await load_fieldsat(settings.fieldsat_url), market)
     reply = await service.chat(question, user_id)
 
     print(f"guardrails: {'on' if settings.guardrails else 'OFF'}")

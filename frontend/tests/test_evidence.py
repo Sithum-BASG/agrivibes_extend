@@ -27,3 +27,15 @@ def test_data_keys_read_as_plain_words():
 def test_a_specialist_with_no_data_says_so():
     assert evidence.status(Finding(summary="Satellite timed out.", data={})) == "No data"
     assert evidence.status(Finding(summary="46 mm.", data={"rainfall_mm": 46.0})) == "Done"
+
+
+def test_market_metric_unit():
+    assert evidence.metric("nadu_market_price_lkr_per_kg", 126) == ("Nadu market price", "126 LKR/kg")
+    assert evidence.metric("samba_guaranteed_price_lkr_per_kg", 125.5) == ("Samba guaranteed price", "125.5 LKR/kg")
+
+
+def test_market_step_and_finding_titles():
+    assert evidence.STEPS["ask_market_agent"] == "Market agent"
+    assert evidence.STEPS["save_farmer_facts"] == "Saved your farm details"
+    assert evidence.FINDING_OF["ask_market_agent"] == "market"
+    assert evidence.FINDING_TITLES["market"] == "Market"

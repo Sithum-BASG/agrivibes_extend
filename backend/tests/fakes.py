@@ -1,4 +1,7 @@
-"""Stand-ins for OpenAI, Pinecone and FieldSat, so the tests run offline and for free."""
+"""Stand-ins for OpenAI, Pinecone, FieldSat and the market server, so the tests run offline and for free."""
+
+import re
+from datetime import date, timedelta
 
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
@@ -9,7 +12,7 @@ from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_core.vectorstores import InMemoryVectorStore
 from pydantic import Field
 
-from agrivibe.core.mcp import FieldSat, load_fieldsat
+from agrivibe.core.mcp import FieldSat, MarketTools, load_fieldsat
 
 
 class FakeVectorStore(InMemoryVectorStore):
@@ -163,3 +166,82 @@ def fake_fieldsat() -> FastMCP:
 async def load_fake_fieldsat() -> FieldSat:
     """The fake server's tools and instructions, read by the app's own load_fieldsat."""
     return await load_fieldsat(fake_fieldsat())
+
+
+# The market server (market-mcp). The app never imports it, so this fake is written independently: the same two
+# tools and output keys, the same pinned numbers and a fixed clock. MADE-UP DATA, not real market prices.
+UNREACHABLE_MARKET = "http://127.0.0.1:9/mcp"  # nothing listens on port 9
+MARKET_TODAY = date(2026, 12, 16)  # a Wednesday: this_week starts 2026-12-14, last_week 2026-12-07
+FAKE_MARKET_INSTRUCTIONS = (
+    "Weekly paddy prices in LKR/kg (made-up data). Call get_market_price for a week's market price and the "
+    "last six weeks; call get_guaranteed_price for this season's guaranteed price. Varieties: Nadu, Samba."
+)
+# LKR/kg by weeks_ago, 5 (oldest) down to 0 (this week).
+MARKET_PRICES = {
+    "Nadu": {5: 121, 4: 122, 3: 124, 2: 123, 1: 126, 0: 128},
+    "Samba": {5: 142, 4: 144, 3: 145, 2: 147, 1: 149, 0: 152},
+}
+GUARANTEED_PRICES = {"Nadu": 115, "Samba": 125}
+SEASON = "2026/27 Maha"
+
+
+def _market_variety(name: str) -> str:
+    for variety in MARKET_PRICES:
+        if variety.casefold() == name.strip().casefold():
+            return variety
+    raise ToolError(f"No price data for '{name}'. Known varieties: {', '.join(MARKET_PRICES)}.")
+
+
+def _market_week_start(weeks_ago: int) -> date:
+    return MARKET_TODAY - timedelta(days=MARKET_TODAY.weekday(), weeks=weeks_ago)
+
+
+def _market_weeks_ago(week: str) -> int:
+    text = week.strip().casefold().replace(" ", "_")
+    ago = {"this_week": 0, "last_week": 1}.get(text)
+    if ago is None and (match := re.fullmatch(r"(\d)_weeks?_ago", text)):
+        ago = int(match.group(1))
+    if ago not in MARKET_PRICES["Nadu"]:
+        raise ToolError(f"Cannot read week '{week}'. Use this_week, last_week or N_weeks_ago (N 0 to 5).")
+    return ago
+
+
+def fake_market() -> FastMCP:
+    """A stand-in for the market MCP server, reached in memory like the fake FieldSat."""
+    mcp = FastMCP("Market (test)", instructions=FAKE_MARKET_INSTRUCTIONS)
+
+    @mcp.tool
+    def get_market_price(variety: str, week: str = "this_week") -> dict:
+        """Weekly average market price (LKR/kg) of Nadu or Samba paddy, with the last six weeks. Made-up data."""
+        name, ago = _market_variety(variety), _market_weeks_ago(week)
+        return {
+            "variety": name,
+            "week_start": _market_week_start(ago).isoformat(),
+            "market_price_lkr_per_kg": MARKET_PRICES[name][ago],
+            "market": "Dambulla (made-up)",
+            "source": "made-up data",
+            "recent_weeks": [
+                {"week_start": _market_week_start(n).isoformat(), "market_price_lkr_per_kg": price}
+                for n, price in MARKET_PRICES[name].items()
+            ],
+        }
+
+    @mcp.tool
+    def get_guaranteed_price(variety: str) -> dict:
+        """Government guaranteed price (LKR/kg) of Nadu or Samba paddy this season. Made-up data."""
+        name = _market_variety(variety)
+        return {
+            "variety": name,
+            "guaranteed_price_lkr_per_kg": GUARANTEED_PRICES[name],
+            "season": SEASON,
+            "source": "made-up data",
+        }
+
+    return mcp
+
+
+async def load_fake_market() -> MarketTools:
+    """The fake market server's tools and instructions, loaded by the app's own MarketTools."""
+    market = MarketTools(fake_market())
+    await market.ensure()
+    return market

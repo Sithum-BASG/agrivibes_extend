@@ -8,7 +8,7 @@ from itertools import pairwise
 
 from langchain_core.messages import AIMessage
 
-from tests.test_chat import calls, chat, use_orchestrator
+from tests.agents import calls, chat, use_orchestrator
 
 MINNERIYA = "SL-PADDY-MINNERIYA"
 EXPECTED = ["list_fields", "save_requirements", "ask_weather_agent", "ask_advisory_agent"]
