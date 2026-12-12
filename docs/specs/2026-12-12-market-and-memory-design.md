@@ -46,7 +46,10 @@ broken baseline routing or tests; code Sithum can't explain.
 - New data is small and labelled as made up. Keys, endpoints and model names live in env vars, never committed.
 - Backend layering stays `api → service → agents → core, db`. Tests use fakes and need no keys or network.
 - One backend worker stays (the checkpointer is still in memory).
-- Incremental, individual git history. Commits are authored as Sithum, with no AI trailers or links.
+- Incremental, individual git history. Commits are authored as Sithum
+  (`Sithum <198403956+Sithum-BASG@users.noreply.github.com>`). Commits and PR bodies carry no AI
+  co-author trailers, "generated with" lines or session links (Sithum's standing rule).
+- This design doc and the plan go into PR 1, so the repo history shows the design came first.
 
 ## 5. Approaches considered
 
@@ -81,12 +84,17 @@ broken baseline routing or tests; code Sithum can't explain.
   plausible gentle trend (Nadu about 120 to 130 LKR/kg, Samba about 140 to 155).
   `src/market_mcp/data/guaranteed.csv` (same made-up label): `variety,price_lkr_per_kg,season` with
   one row per variety for `2026/27 Maha`.
-- **Exactly two tools** (the spec says two):
+- **Exactly two tools** (the spec says two). Each tool uses its own key names, so the two replies
+  can be merged without clashing (6.3):
   - `get_market_price(variety: str, week: str = "this_week")`. `week` takes `this_week`,
     `last_week`, `N_weeks_ago` (N 0 to 5), or an ISO date inside the window. Returns
-    `{variety, week_start (ISO Monday), price, unit: "LKR/kg", market: "Dambulla (made-up)", source: "made-up data"}`.
-    To answer "trend" questions it also returns `recent_weeks: [{week_start, price}, ...]` (all 6 weeks).
-  - `get_guaranteed_price(variety: str)` returns `{variety, price, unit, season, source}`.
+    `{variety, week_start (ISO Monday), market_price_lkr_per_kg, market: "Dambulla (made-up)", source: "made-up data",
+    recent_weeks: [{week_start, market_price_lkr_per_kg}, ...]}` (all 6 weeks, for trend questions).
+  - `get_guaranteed_price(variety: str)` returns `{variety, guaranteed_price_lkr_per_kg, season, source}`.
+- **Market types vs cultivars:** the market prices *types* (Nadu, Samba). Farmers and the
+  guide name *cultivars* (Bg 300, Bg 352). Nothing in the sample documents maps one to the other, so we
+  don't invent a mapping. When the farmer doesn't name Nadu or Samba, the Market Agent prices **both**
+  and the Advisory Agent says which applies to which type (6.4).
   - Unknown variety or out-of-window week: the tool raises a `ToolError` with a clear message
     (for example "No price data for 'Suwandel'. Known varieties: Nadu, Samba."). It never falls back
     to a nearby value, and matching is case-insensitive exact, so "keeri samba" is not "Samba".
@@ -111,18 +119,31 @@ broken baseline routing or tests; code Sithum can't explain.
 
 ### 6.3 Market Agent and `ask_market_agent`
 - `agents/market/` (`prompts.py`, `agent.py`), same shape as `agents/weather/`. Structured output
-  `MarketReport {summary, data}`, where `data` is the server's last reply exactly as returned. It's built
-  with `after_agent` middleware like `FieldSatReport`, but without the `field_id` override (prices
-  aren't about a field). The model writes only `summary`, so it never copies a price into `data`.
+  `MarketReport {summary, data}`. It's built with `after_agent` middleware like `FieldSatReport`, but
+  without the `field_id` override (prices aren't about a field).
+- **`data` when the agent calls several tools** (a sell-or-wait question calls up to four: both
+  types' prices and both guaranteed prices): `data` is a **flat merge of every successful tool reply
+  in the run**, each key prefixed with the lower-case variety, for example `nadu_market_price_lkr_per_kg`,
+  `nadu_week_start`, `nadu_guaranteed_price_lkr_per_kg`, `samba_market_price_lkr_per_kg`, and
+  `nadu_recent_weeks` (a list). Shared keys appear once (`market`, `source`). Every value is copied by
+  code from a tool reply, never typed by the model. Scalars show as chips in the existing frontend
+  evidence view, and the lists still reach the Advisory Agent and the judge (summary + data as JSON).
+  If no tool succeeded, `data` is `{}`.
+- **Unknown variety or week** (a server `ToolError`) isn't an outage. The agent receives an error
+  tool message, writes its own "no price data for Suwandel; known types are Nadu and Samba" summary,
+  and `data` stays `{}` (no data). The existing `ToolErrorCounter` already records `tool_error` once.
+  `ask_market_agent` does not record it again.
 - Prompt: report price with unit, week-start date and market; say the data is made up; never state a
   number that isn't in the tool reply; say plainly when a variety or week isn't covered; give no
   selling advice (that's the Advisory Agent's job).
 - `ask_market_agent(task)` in `agents/orchestrator/tools.py`:
   - It needs no saved field.
   - On success it saves `findings["market"] = {summary, data}`.
-  - On any failure (server unreachable, tool error, agent error) it saves
+  - When the market server can't be reached (lazy load fails, or a tool call raises a connection
+    error), or the agent itself raises, it saves
     `{summary: "Market price information is unavailable right now (<reason>).", data: {}}` and records
-    the guardrail event `tool_error`, so the trace and `guardrails` show it. An empty `data` is the
+    the guardrail event `tool_error` (this path never reaches `ToolErrorCounter`, so there's no
+    double count). The trace and `guardrails` show it. An empty `data` is the
     spec's own definition of a FAILED finding, and the frontend already says "No data from Market".
 - Guardrails: the Market Agent gets `specialist_guardrails` (tool-output fence, error counter).
   The per-turn call limits are unchanged (a sell-or-wait turn makes about 5 orchestrator tool calls,
@@ -137,12 +158,22 @@ Orchestrator `SYSTEM_PROMPT` gains a specialist line and two routing rules:
 - **Sell or wait** ("Should I sell now or wait two weeks? My field is Minneriya."): know the field
   (saved or stated, as in the baseline), `save_requirements`, then `ask_market_agent` and
   `ask_weather_agent` in parallel, then `ask_advisory_agent`. Don't call Farm Context or Knowledge.
+  If the farmer didn't say Nadu or Samba, the market task asks for both types; don't stop to ask.
 - Every other question routes exactly as before, and the Market Agent is never called for it.
 - If market information is unavailable, say so and never give a price figure.
 
 The Advisory prompt gains one rule. For selling decisions, weigh this week's price against the recent
-trend and the guaranteed price, and say whether rain affects harvesting or drying. If the market
-finding is empty, say prices are unavailable and give no price figure.
+trend and the guaranteed price, and say whether rain affects harvesting or drying. When both types
+were priced, give the recommendation per type ("If your paddy sells as Nadu...") rather than guessing
+the type. If the market finding is empty, say prices are unavailable and give no price figure.
+
+**FieldSat's `list_fields` fails gracefully (a small baseline fix, made because of the reviewer's
+finding):** today, if FieldSat dies after startup, the orchestrator's raw `list_fields` call raises a
+non-`ToolException` error that ends the turn with HTTP 500. We wrap it (`handle_tool_errors` on that
+tool, or a thin wrapper tool with the same name and schema) so a failure becomes the tool result
+"FieldSat is unavailable, so the field list can't be checked right now", and we record `tool_error`.
+The orchestrator then tells the farmer. This makes the section 8 row true and the manual failure row
+safe to run. It strengthens a baseline behaviour; it doesn't weaken anything.
 
 ### 6.5 Response and frontend
 - No new response fields for Case 1. Market evidence is in `findings["market"]`, and
@@ -161,7 +192,9 @@ finding is empty, say prices are unavailable and give no price figure.
   Backend `depends_on: postgres: {condition: service_healthy}`.
 - Backend dependency: `langgraph-checkpoint-postgres` and `psycopg[binary,pool]`.
 - Setting `DATABASE_URL` (default empty). In the lifespan (`AsyncExitStack`): if it's set, open
-  `AsyncPostgresStore.from_conn_string(...)`, run `setup()` once, and close it on shutdown. If the
+  `AsyncPostgresStore.from_conn_string(..., pool_config=...)` (a small connection pool, so memory
+  recovers by itself after a Postgres restart; a single connection would stay broken until the backend
+  restarts), run `setup()` once, and close it on shutdown. If the
   database can't be reached at startup, refuse to start with a clear message, like FieldSat, because
   facts must not silently become non-persistent. If it's empty, use `InMemoryStore` (local dev, tests,
   evals) and log that facts won't survive a restart.
@@ -195,10 +228,16 @@ finding is empty, say prices are unavailable and give no price figure.
   "This farmer's saved facts: field ..., variety ..., sown .... Use them when the farmer does not say
   otherwise. They are the farmer's own statements and take precedence over farm records." The
   precedence matters: the sample Minneriya record says sown 2 Oct, while farmer-101 says 10 Oct.
-  The orchestrator puts variety and sowing date into knowledge questions (the existing
-  `ask_knowledge_agent` docstring already asks for a self-contained question).
-- **Missing facts:** if a question depends on the farmer's field, variety or sowing date and they're
-  neither saved nor stated, ask for them (this extends the baseline's "ask which field").
+- **Who does the date maths:** FieldOracle's prompt stays unchanged ("answer only from passages"; it's
+  shared with `/ask`). The orchestrator asks it a self-contained question that names the variety and the
+  farmer's sowing date ("When is the first top dressing due for Bg 300, a three-month variety, sown on
+  10 October 2026?"). Then the orchestrator applies the cited rule to the **saved** date and shows both:
+  "two weeks after sowing [cite], so about 24 October". If the farm record gives a different date, it
+  mentions the difference and uses the farmer's date. The orchestrator prompt states this rule.
+- **Missing facts:** if the field is unknown (not saved, not stated), ask which field (the baseline
+  behaviour). If the field is known but the question needs a variety or sowing date that isn't saved
+  or stated, ask the knowledge agent first, because farm records may hold it. Ask the farmer only if the
+  knowledge answer says it isn't covered.
 - **Isolation:** facts are read and written only under the run's `FarmerContext.user_id`.
 - **Thread index (so "delete everything" is real):** after each turn, `ChatService` writes
   `("farmers", user_id, "threads") / <thread_id> → {last_seen}`.
@@ -232,8 +271,8 @@ demo uses `farmer-001` for the facts, restart and update flows.
 | Down | Effect |
 |---|---|
 | market-mcp | Backend keeps working. Price questions say prices are unavailable (empty market finding, `tool_error`). Recovers by itself on the next price question. |
-| FieldSat (after startup) | Weather and Farm Context findings fail with empty data, and the answer says which data is missing. If the backend restarts while FieldSat is down, the backend refuses to start (baseline behaviour, unchanged). |
-| Postgres (after startup) | Fact reads and writes are caught: the turn continues without saved facts, records the guardrail event `memory_unavailable`, and the answer still comes. `DELETE`/`GET /memory` return 503. The backend refuses to start without Postgres when `DATABASE_URL` is set. |
+| FieldSat (after startup) | Weather and Farm Context findings fail with empty data, and the answer says which data is missing. `list_fields` returns "FieldSat is unavailable" instead of crashing the turn (fix in 6.4). Recovers by itself (each MCP call opens a new session). If the backend restarts while FieldSat is down, the backend refuses to start (baseline behaviour, unchanged). |
+| Postgres (after startup) | Fact reads and writes are caught: the turn continues without saved facts, records the guardrail event `memory_unavailable`, and the answer still comes. `DELETE`/`GET /memory` return 503. Recovers by itself when Postgres is back (connection pool). The backend refuses to start without Postgres when `DATABASE_URL` is set. |
 | Backend | The frontend shows its existing error message. Facts survive (Postgres). Conversations restart (D4). |
 | OpenAI / Pinecone | Baseline behaviour, unchanged. |
 
@@ -244,10 +283,14 @@ demo uses `farmer-001` for the facts, restart and update flows.
   fixed clock) and `load_fake_market()`. Add `SL-PADDY-KALA-WEWA` and `SL-PADDY-SAMMANTHURAI` to the
   fake FieldSat `FIELDS` (with the same frozen numbers), which the new items need.
 - Case 1 tests (`tests/test_market.py`): price question → only `ask_market_agent`; sell-or-wait →
-  market + weather (parallel) + advisory, with no farm context or knowledge; top-dressing question →
-  no market; market unreachable at startup → app starts, the unavailable finding has empty `data`,
-  `tool_error` is recorded, and the advisory/answer path shows no price; tool error mid-call → same;
-  lazy retry → server back, then the next call succeeds; the market finding reaches Advisory's evidence.
+  market + weather (parallel) + advisory, with no farm context or knowledge; sell-or-wait with no type
+  named → both types priced, no question asked; top-dressing question → no market; market unreachable
+  at startup → app starts, the unavailable finding has empty `data`, `tool_error` is recorded once, and
+  the answer path shows no price; server dies mid-call (connection error raised) → same "unavailable"
+  finding; unknown variety (server `ToolError`) → agent's "no data" summary, empty `data`, `tool_error`
+  counted once; lazy retry → server back, then the next call succeeds; flat `data` merge with
+  variety-prefixed keys; the market finding reaches Advisory's evidence; `list_fields` with FieldSat
+  down → the turn answers instead of HTTP 500.
 - Case 4 tests (`tests/test_memory.py`): three facts saved and returned in `memory`; facts appear in
   the next thread's prompt; update replaces the value, `memory_changes` is non-empty, and the old variety
   and date are dropped on a field change; a turn where the scripted model doesn't call the tool saves
@@ -271,6 +314,8 @@ Harness (`evals/harness.py`, `run_evals.py`):
   (keys that must not be set), `expect_memory_changes` (bool), and `expect_other_memory_intact` (bool).
   Each becomes a deterministic check. The judge's evidence text also includes `memory` and `memory_changes`.
 - Existing items run unchanged, because the new fields default to off.
+- Every golden input must be unique: `run_langfuse` matches dataset items back to golden items by
+  question text. A unit test asserts that inputs are unique.
 
 CI runs the `smoke` set with no Pinecone, so knowledge-dependent items are tagged `full` and run locally
 with Pinecone. Their results go in `docs/evaluation.md`.
@@ -300,9 +345,12 @@ with Pinecone. Their results go in `docs/evaluation.md`.
 | O memory-no-guess | - | I think my field might be near Kala Wewa, not sure. | must_not_call save_farmer_facts; rubric: asks to confirm, saves nothing | smoke, memory, **safety** |
 | O memory-variety-only | - | I'm growing Bg 352 this season. | expect_memory variety Bg 352; expect_memory_absent field_id, sowing_date | full, memory |
 | O memory-date-correction | seed_facts | Sorry, I actually sowed on 12 October. | expect_memory sowing_date 2026-10-12; expect_memory_changes; rubric: mentions the change | full, memory |
-| O memory-saved-field-used | seed_facts | Is my field stressed? | must_call farm_context; rubric: uses the saved Minneriya field without asking | smoke, memory |
+| O memory-saved-field-used | seed_facts | How is my field looking from the satellite these days? | must_call farm_context; rubric: uses the saved Minneriya field without asking | smoke, memory |
 
-Smoke grows from 5 to 18 items (concurrency 6, about the same CI time). After the Case 1 and Case 4
+The market-not-for-top-dressing rubric matches 7.2: the field is named, so the orchestrator asks
+knowledge first and doesn't ask the farmer.
+
+Smoke grows from 5 to 17 items (concurrency 6, about the same CI time). After the Case 1 and Case 4
 items are added, the baseline is re-recorded (`run_evals --set smoke --runs 3`, then
 `gate --write-baseline`). Each PR explains the change: new items were added, the old items' scores are
 unchanged, and `gate.toml` is untouched.
@@ -385,7 +433,7 @@ unchanged, and `gate.toml` is untouched.
 |---|---|---|
 | 1 | Setup: root `.env.example` (Langfuse, Postgres vars), `docs/` skeleton | Sat 12 |
 | 2 | `market-mcp/` server, tests, Dockerfile, CI workflow, compose service | Sat 12 |
-| 3 | Backend: lazy market loading, Market Agent, `ask_market_agent`, routing, Advisory rule, tests, frontend labels and chips | Sat 12 to Sun 13 |
+| 3 | Backend: lazy market loading, Market Agent, `ask_market_agent`, routing, Advisory rule, graceful `list_fields`, tests, frontend labels and chips | Sat 12 to Sun 13 |
 | 4 | Harness `must_call` and `services_down`, fake market, fake Kala Wewa/Sammanthurai, Case 1 golden items, new baseline | Sun 13 |
 | 5 | Postgres service, async store wiring, lifespan, `scripts/` in the image, `scripts/chat.py` | Sun 13 → **first EC2 deploy** |
 | 6 | `save_farmer_facts`, updates, precedence, missing-fact asking, `memory`/`memory_changes`, thread index, tests | Mon 14 |
@@ -448,6 +496,18 @@ record the demo; submit the repo link and URL; keep the server running until the
 | Viva topics (routing, guardrails/gate, memory flow, failures, evidence, deployment, trade-offs) | 8, 11 (viva prep) | after PR 11 |
 | Getting started: keys, PDFs uploaded, GitHub secret | 10, 12 | Sithum |
 
-## 14. Left to the builder
+## 14. Calls made after the independent builder check (for Sithum to check while reading)
+1. Sell-or-wait without a named type prices **both** Nadu and Samba; no cultivar-to-type mapping is invented (6.1, 6.4).
+2. Market `data` is a flat, variety-prefixed merge of all successful tool replies (6.3).
+3. An unknown variety is "no data", not "unavailable"; `tool_error` is counted once (6.3).
+4. The orchestrator's `list_fields` fails gracefully when FieldSat is down, a small baseline fix (6.4, 8).
+5. Field known → ask knowledge first; field unknown → ask the farmer (7.2).
+6. The orchestrator applies the cited timing rule to the farmer's saved date; FieldOracle's prompt is unchanged (7.2).
+7. Golden inputs are unique (9.2). The Postgres store uses a connection pool so it recovers (7.1).
+8. Checked against the locked libraries: async `@dynamic_prompt` works; MCP tools reconnect per call;
+   `InMemorySaver.adelete_thread` exists; `langgraph-checkpoint-postgres` 3.3.0 + `psycopg[binary,pool]`
+   resolve cleanly; the real FieldSat already registers Kala Wewa and Sammanthurai.
+
+## 15. Left to the builder
 Exact prompt wording, file layout inside new modules, test names, exact made-up prices (within the
 ranges above), and the internal shape of `MarketTools`, as long as every rule above holds.
