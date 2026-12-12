@@ -150,19 +150,28 @@ async def save_farmer_facts(
     except ValueError as error:
         return reply(f"Not saved: {error}. Ask the farmer to confirm.")
     store, user_id = runtime.store, runtime.context.user_id
-    try:
-        if store is None:
-            raise RuntimeError("the orchestrator has no store")
-        # Read errors stop the save: merging over facts that failed to load would overwrite them.
-        old = await read_facts(store, user_id)
-        facts, changes = merge_facts(old, new)
-        if changes:
-            facts["updated_at"] = datetime.now(UTC).isoformat()
-            await store.aput(facts_namespace(user_id), FACTS_KEY, dict(facts))
-    except Exception as error:
-        logger.exception("save_farmer_facts failed")
+
+    def unavailable(error: Exception) -> Command:
         record("memory_unavailable", f"save_farmer_facts: {error}")
         return reply("Could not save the farm details right now.")
+
+    if store is None:
+        logger.error("save_farmer_facts failed: the orchestrator has no store")
+        return unavailable(RuntimeError("the orchestrator has no store"))
+    try:
+        # Read errors stop the save: merging over facts that failed to load would overwrite them.
+        old = await read_facts(store, user_id)
+    except Exception as error:
+        logger.exception("save_farmer_facts could not read the saved facts")
+        return unavailable(error)
+    facts, changes = merge_facts(old, new)
+    if changes:
+        facts["updated_at"] = datetime.now(UTC).isoformat()
+        try:
+            await store.aput(facts_namespace(user_id), FACTS_KEY, dict(facts))
+        except Exception as error:
+            logger.exception("save_farmer_facts could not write the facts")
+            return unavailable(error)
     return reply(f"Saved. Changes: {'; '.join(changes) or 'none'}", changes)
 
 

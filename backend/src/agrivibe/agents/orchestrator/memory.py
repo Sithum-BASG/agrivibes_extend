@@ -13,7 +13,7 @@ import logging
 import re
 from dataclasses import dataclass
 from datetime import date
-from typing import Annotated, Any, NotRequired, TypedDict
+from typing import Annotated, Any, NotRequired, TypedDict, cast
 
 from langchain.agents import AgentState
 from langchain.agents.middleware import ModelRequest, dynamic_prompt
@@ -187,7 +187,7 @@ async def read_facts(store: BaseStore, user_id: str) -> FarmerFacts | None:
     Used before a write: merging over facts that failed to load would overwrite them.
     """
     item = await store.aget(facts_namespace(user_id), FACTS_KEY)
-    return item.value if item is not None else None  # type: ignore[return-value]
+    return cast(FarmerFacts, item.value) if item is not None else None
 
 
 def describe_facts(facts: FarmerFacts) -> str:
