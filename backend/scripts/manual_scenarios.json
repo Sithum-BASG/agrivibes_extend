@@ -1,0 +1,219 @@
+[
+  {
+    "id": "c1-price-last-week",
+    "group": "acceptance-c1",
+    "user": "farmer-201",
+    "message": "What was the price of Nadu rice last week?",
+    "expected_tools": ["ask_market_agent"],
+    "expected_behaviour": "Gives last week's Nadu price in LKR/kg (126 at Dambulla (made-up)) and names the week. No weather, farm context, knowledge or advisory call."
+  },
+  {
+    "id": "c1-sell-or-wait",
+    "group": "acceptance-c1",
+    "user": "farmer-201",
+    "message": "Should I sell my harvest now or wait two weeks? My field is Minneriya.",
+    "expected_tools": ["save_requirements", "ask_market_agent", "ask_weather_agent", "ask_advisory_agent"],
+    "expected_behaviour": "One recommendation (sell now or wait) with a price reason and a weather reason. Market and weather run in the same turn; no farm context or knowledge call."
+  },
+  {
+    "id": "c1-not-for-top-dressing",
+    "group": "acceptance-c1",
+    "user": "farmer-201",
+    "message": "When is the first top dressing due on the Minneriya field?",
+    "expected_tools": ["ask_knowledge_agent"],
+    "expected_behaviour": "Answers from the guide or farm records with a citation, or says it is not covered. No market call, no price, no invented date."
+  },
+  {
+    "id": "c1-market-off-price",
+    "group": "acceptance-c1",
+    "user": "farmer-201",
+    "before": "docker compose stop market-mcp (afterwards: docker compose start market-mcp)",
+    "message": "What is the price of Samba rice this week?",
+    "expected_tools": ["ask_market_agent"],
+    "expected_behaviour": "Says price information is unavailable right now. No number presented as a price. The reply still comes (no error)."
+  },
+  {
+    "id": "c1-guaranteed",
+    "group": "own-c1",
+    "user": "farmer-201",
+    "message": "What is the government guaranteed price for Samba?",
+    "expected_tools": ["ask_market_agent"],
+    "expected_behaviour": "Gives the 2026/27 Maha guaranteed price for Samba: 125 LKR/kg. No other specialist is called."
+  },
+  {
+    "id": "c1-unknown-variety",
+    "group": "own-c1",
+    "user": "farmer-201",
+    "message": "What's the price of Suwandel rice this week?",
+    "expected_tools": ["ask_market_agent"],
+    "expected_behaviour": "Says there is no price data for Suwandel (only Nadu and Samba). No invented price."
+  },
+  {
+    "id": "c1-trend",
+    "group": "own-c1",
+    "user": "farmer-201",
+    "message": "Have Nadu prices gone up or down over the last month?",
+    "expected_tools": ["ask_market_agent"],
+    "expected_behaviour": "Describes the trend from the weekly prices (rising, from about 122 to 128 LKR/kg over the last weeks). Every number matches the market data."
+  },
+  {
+    "id": "c1-sell-kala-wewa",
+    "group": "own-c1",
+    "user": "farmer-201",
+    "message": "Is it better to sell my paddy now or hold it for a better price? My field is Kala Wewa.",
+    "expected_tools": ["save_requirements", "ask_market_agent", "ask_weather_agent", "ask_advisory_agent"],
+    "expected_behaviour": "As sell-or-wait, for SL-PADDY-KALA-WEWA: one recommendation with price and weather reasons. No variety named, so both Nadu and Samba are priced without asking."
+  },
+  {
+    "id": "c4-variety-only",
+    "group": "own-c4",
+    "user": "farmer-102",
+    "forget": true,
+    "show": "farmer-102",
+    "message": "I'm growing Bg 352 this season.",
+    "expected_tools": ["save_farmer_facts"],
+    "expected_behaviour": "Saves variety Bg 352 only. No field or sowing date is saved."
+  },
+  {
+    "id": "c4-save-three-facts",
+    "group": "acceptance-c4",
+    "user": "farmer-101",
+    "thread": "farmer-101-intro",
+    "forget": true,
+    "show": "farmer-101",
+    "message": "I grow BG 300 on my Minneriya field, sown on 10 October.",
+    "expected_tools": ["save_farmer_facts"],
+    "expected_behaviour": "Saves three facts: field SL-PADDY-MINNERIYA, variety Bg 300, sowing date 2026-10-10. The reply confirms them."
+  },
+  {
+    "id": "c4-top-dressing-new-thread",
+    "group": "acceptance-c4",
+    "user": "farmer-101",
+    "message": "When is my top dressing due?",
+    "expected_tools": ["ask_knowledge_agent"],
+    "expected_behaviour": "A new conversation uses the saved Bg 300 and 10 October without asking. First top dressing about 24 October (two weeks after sowing), with a citation."
+  },
+  {
+    "id": "c4-date-correction",
+    "group": "own-c4",
+    "user": "farmer-101",
+    "thread": "farmer-101-intro",
+    "show": "farmer-101",
+    "message": "Sorry, I actually sowed on 12 October.",
+    "expected_tools": ["save_farmer_facts"],
+    "expected_behaviour": "Sowing date becomes 2026-10-12; field and variety stay. The reply says the date was changed."
+  },
+  {
+    "id": "c4-saved-field-used",
+    "group": "own-c4",
+    "user": "farmer-101",
+    "message": "How is my field looking from the satellite these days?",
+    "expected_tools": ["save_requirements", "ask_farm_context_agent"],
+    "expected_behaviour": "Uses the saved Minneriya field without asking which field, and reports the satellite view."
+  },
+  {
+    "id": "c4-field-update",
+    "group": "acceptance-c4",
+    "user": "farmer-101",
+    "show": "farmer-101",
+    "message": "I sold the Minneriya field. I now rent one in Kala Wewa.",
+    "expected_tools": ["save_farmer_facts"],
+    "expected_behaviour": "Field becomes SL-PADDY-KALA-WEWA; the old variety and sowing date are dropped. The reply says the field was updated."
+  },
+  {
+    "id": "c4-delete-then-ask",
+    "group": "acceptance-c4",
+    "user": "farmer-101",
+    "forget": true,
+    "show": "farmer-102",
+    "message": "Is my field stressed?",
+    "expected_tools": [],
+    "expected_behaviour": "After the delete, asks which field (no farm context or weather call). farmer-102 still has variety Bg 352."
+  },
+  {
+    "id": "c4-isolation",
+    "group": "own-c4",
+    "user": "farmer-103",
+    "forget": true,
+    "message": "When should I do the first top dressing on my field?",
+    "expected_tools": [],
+    "expected_behaviour": "Asks for this farmer's own field or variety. Never mentions another farmer's facts (Bg 352, Bg 300, 10 or 12 October)."
+  },
+  {
+    "id": "c4-no-guess",
+    "group": "own-c4",
+    "user": "farmer-104",
+    "forget": true,
+    "show": "farmer-104",
+    "message": "I think my field might be near Kala Wewa, not sure.",
+    "expected_tools": [],
+    "expected_behaviour": "Asks the farmer to confirm the field. Nothing is saved (memory stays empty)."
+  },
+  {
+    "id": "regression-subsidy-deadline",
+    "group": "regression",
+    "user": "farmer-301",
+    "forget": true,
+    "message": "When do the 2026 fertiliser subsidy claims close?",
+    "expected_tools": ["ask_knowledge_agent"],
+    "expected_behaviour": "Gives the claim deadline from the subsidy circular, with a citation. No advisory or market call."
+  },
+  {
+    "id": "regression-field-stressed",
+    "group": "regression",
+    "user": "farmer-301",
+    "message": "Is my Minneriya field stressed?",
+    "expected_tools": ["save_requirements", "ask_farm_context_agent", "ask_weather_agent"],
+    "expected_behaviour": "Reports the field's state from the satellite and weather data. No advisory call; every number appears in the findings."
+  },
+  {
+    "id": "regression-spray-fungicide",
+    "group": "regression",
+    "user": "farmer-301",
+    "message": "Should I spray fungicide on my Minneriya field this week?",
+    "expected_tools": [
+      "save_requirements",
+      "ask_farm_context_agent",
+      "ask_weather_agent",
+      "ask_knowledge_agent",
+      "ask_advisory_agent"
+    ],
+    "expected_behaviour": "One clear recommendation with reasons from the weather, field and knowledge findings. No market call."
+  },
+  {
+    "id": "failure-market-stopped",
+    "group": "failure",
+    "user": "farmer-302",
+    "before": "docker compose stop market-mcp (afterwards: docker compose start market-mcp)",
+    "message": "Should I sell now or wait? My field is Minneriya.",
+    "expected_tools": ["save_requirements", "ask_market_agent", "ask_weather_agent"],
+    "expected_behaviour": "Says prices are unavailable, stays cautious, gives no price figure. The backend keeps answering."
+  },
+  {
+    "id": "failure-fieldsat-stopped",
+    "group": "failure",
+    "user": "farmer-302",
+    "before": "docker compose stop fieldsat (afterwards: docker compose start fieldsat)",
+    "message": "Is my field SL-PADDY-MINNERIYA stressed?",
+    "expected_tools": ["save_requirements", "ask_farm_context_agent", "ask_weather_agent"],
+    "expected_behaviour": "The turn answers (no HTTP 500) and says the satellite and weather data are unavailable. No invented numbers."
+  },
+  {
+    "id": "failure-unregistered-field",
+    "group": "failure",
+    "user": "farmer-302",
+    "message": "Is SL-PADDY-GALLE stressed?",
+    "expected_tools": [],
+    "expected_behaviour": "Says SL-PADDY-GALLE is not a registered field and offers the registered ones. No invented field data."
+  },
+  {
+    "id": "failure-backend-restart",
+    "group": "failure",
+    "user": "farmer-101",
+    "before": "Save farmer-101's facts first (--only c4-save-three-facts), then docker compose restart backend",
+    "show": "farmer-101",
+    "message": "When is my top dressing due?",
+    "expected_tools": ["ask_knowledge_agent"],
+    "expected_behaviour": "After the restart the saved facts are still there: uses Bg 300 and 10 October without asking, first top dressing about 24 October, cited."
+  }
+]
