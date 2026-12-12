@@ -10,10 +10,26 @@ services:
     build: ./market-mcp
     restart: unless-stopped
 
+  postgres:
+    image: postgres:17-alpine
+    environment:          # only the three Postgres values, not the whole .env
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
   backend:
     build: ./backend
     env_file: .env
     environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB}
       FIELDSAT_URL: http://fieldsat:8001/mcp
       MARKET_URL: http://market-mcp:8002/mcp
       LANGFUSE_ENVIRONMENT: ${LANGFUSE_ENVIRONMENT:-production}
@@ -23,6 +39,8 @@ services:
       market-mcp:
         condition: service_started
         required: false
+      postgres:
+        condition: service_healthy
     restart: unless-stopped
 
   frontend:
@@ -37,3 +55,6 @@ services:
     ports:
       - "${FRONTEND_PORT:-7860}:7860"
     restart: unless-stopped
+
+volumes:
+  pgdata:

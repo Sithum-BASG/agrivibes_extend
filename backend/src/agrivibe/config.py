@@ -42,6 +42,10 @@ class Settings(BaseSettings):
     # it is down, so a server that hangs must not stall the turn.
     market_connect_timeout_s: float = 5.0
 
+    # Postgres for farmer facts, e.g. postgresql://agrivibe:<password>@localhost:5432/agrivibe.
+    # Empty keeps them in process memory, so they are lost on restart.
+    database_url: str = ""
+
     cors_origins: list[str] = ["http://localhost:3000"]
 
     # Langfuse tracing. Optional: with no keys the app runs without it.
