@@ -8,11 +8,101 @@
 - Store: what outlives a conversation. Each farmer's field, under ("farmers", user_id).
 """
 
+import re
 from dataclasses import dataclass
+from datetime import date
 from typing import Annotated, Any, NotRequired, TypedDict
 
 from langchain.agents import AgentState
 from langchain.agents.middleware import ModelRequest, dynamic_prompt
+
+FACTS_KEY = "facts"
+
+
+def facts_namespace(user_id: str) -> tuple[str, ...]:
+    """Where one farmer's saved facts live in the store."""
+    return ("farmers", user_id)
+
+
+def threads_namespace(user_id: str) -> tuple[str, ...]:
+    """Where the list of one farmer's conversations lives in the store."""
+    return ("farmers", user_id, "threads")
+
+
+class FarmerFacts(TypedDict, total=False):
+    """What the app remembers about one farmer between conversations."""
+
+    field_id: str
+    variety: str
+    sowing_date: str  # ISO date
+    updated_at: str  # ISO datetime, UTC
+
+
+_FACT_KEYS = ("field_id", "variety", "sowing_date")
+_CROP_KEYS = ("variety", "sowing_date")
+
+
+def normalise_variety(text: str) -> str:
+    """Writes a rice variety one way, so "bg300", "BG-300" and "Bg 300" are the same fact."""
+    match = re.fullmatch(r"\s*bg[\s-]*(\d+)\s*", text, re.IGNORECASE)
+    return f"Bg {match.group(1)}" if match else text.strip()
+
+
+def parse_sowing_date(text: str, today: date) -> date:
+    """Reads `YYYY-MM-DD` or `MM-DD`. Without a year, takes the most recent such date up to today.
+
+    Raises ValueError for a date that does not exist or has not happened yet.
+    """
+    text = text.strip()
+    try:
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+            parsed = date.fromisoformat(text)
+        elif match := re.fullmatch(r"(\d{2})-(\d{2})", text):
+            month, day = int(match.group(1)), int(match.group(2))
+            # Walk back a few years so 02-29 finds the last leap year.
+            parsed = next(
+                date(year, month, day)
+                for year in range(today.year, today.year - 9, -1)
+                if _exists(year, month, day) and date(year, month, day) <= today
+            )
+        else:
+            raise ValueError
+    except (ValueError, StopIteration):
+        raise ValueError(f"{text!r} is not a valid date; use YYYY-MM-DD or MM-DD") from None
+    if parsed > today:
+        raise ValueError(f"{parsed.isoformat()} is in the future")
+    return parsed
+
+
+def _exists(year: int, month: int, day: int) -> bool:
+    try:
+        date(year, month, day)
+    except ValueError:
+        return False
+    return True
+
+
+def merge_facts(old: FarmerFacts | None, new: FarmerFacts) -> tuple[FarmerFacts, list[str]]:
+    """Applies new facts over the saved ones and lists what changed, for the farmer to see.
+
+    Changing the field drops the old variety and sowing date, which belonged to the old field,
+    unless the new facts give them again. `updated_at` is left for the caller to set.
+    """
+    old = old or {}
+    merged: FarmerFacts = dict(old)  # type: ignore[assignment]
+    changes: list[str] = []
+    field_changed = "field_id" in old and "field_id" in new and old["field_id"] != new["field_id"]
+    for key in _FACT_KEYS:
+        if key in new:
+            if key not in old:
+                changes.append(f"{key}: set to {new[key]}")
+            elif old[key] != new[key]:
+                changes.append(f"{key}: {old[key]} → {new[key]}")
+            merged[key] = new[key]  # type: ignore[literal-required]
+        elif field_changed and key in _CROP_KEYS and key in old:
+            changes.append(f"{key}: cleared (field changed)")
+            del merged[key]  # type: ignore[misc]
+    return merged, changes
 
 
 @dataclass
@@ -72,4 +162,7 @@ def remember_the_farm(request: ModelRequest[FarmerContext]) -> str:
     if saved is None:
         return prompt
     farm = saved.value
-    return prompt + f"\n\nThis farmer's saved field is {farm['field_id']} ({farm['crop']}). Use it when they do not name a field."
+    return (
+        prompt
+        + f"\n\nThis farmer's saved field is {farm['field_id']} ({farm['crop']}). Use it when they do not name a field."
+    )
