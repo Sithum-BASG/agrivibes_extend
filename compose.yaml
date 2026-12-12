@@ -15,10 +15,14 @@ services:
     env_file: .env
     environment:
       FIELDSAT_URL: http://fieldsat:8001/mcp
+      MARKET_URL: http://market-mcp:8002/mcp
       LANGFUSE_ENVIRONMENT: ${LANGFUSE_ENVIRONMENT:-production}
     depends_on:
       fieldsat:
         condition: service_healthy
+      market-mcp:
+        condition: service_started
+        required: false
     restart: unless-stopped
 
   frontend:

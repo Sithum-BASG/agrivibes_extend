@@ -8,6 +8,8 @@ specialist's report to the findings.
 
 import json
 import logging
+from collections.abc import Callable
+from typing import Any
 
 from langchain.messages import ToolMessage
 from langchain.tools import BaseTool, ToolRuntime, tool
@@ -15,6 +17,8 @@ from langgraph.types import Command
 
 from agrivibe.agents.fieldsat import FieldContext
 from agrivibe.agents.orchestrator.memory import AgriVibeState, FarmerContext, Finding, Requirements
+from agrivibe.core.guardrails import record
+from agrivibe.core.mcp import MarketTools
 
 logger = logging.getLogger(__name__)
 
@@ -41,6 +45,15 @@ def as_text(finding: Finding) -> str:
 def failed(error: Exception) -> Finding:
     """The finding for a specialist that raised, so one broken specialist does not end the whole answer."""
     return Finding(summary=f"This agent failed and returned nothing ({error}).", data={})
+
+
+def market_unavailable(reason: str) -> Finding:
+    """The market finding when the server can't be reached or the Market Agent raised. Records a tool_error.
+
+    A failure here never reaches the Market Agent's error counter, so this is the only place it is counted.
+    """
+    record("tool_error", f"ask_market_agent: {reason}")
+    return Finding(summary=f"Market price information is unavailable right now ({reason}).", data={})
 
 
 def save_finding(name: str, finding: Finding, runtime: ToolRuntime) -> Command:
@@ -189,3 +202,48 @@ def make_specialist_tools(weather_agent, farm_context_agent, knowledge_agent, ad
             return failed(error)["summary"]
 
     return [ask_weather_agent, ask_farm_context_agent, ask_knowledge_agent, ask_advisory_agent]
+
+
+def make_market_tool(market: MarketTools, build_agent: Callable[[MarketTools], Any]) -> BaseTool:
+    """Wraps the Market Agent as a tool for the orchestrator.
+
+    The market server is optional, so the agent cannot be built at startup: its tools may not
+    be known yet. Each call first makes sure the tools are loaded (retrying a server that was
+    down), builds the agent the first time they are, and reuses it afterwards.
+
+    Args:
+        market: The market server's tools, loaded or not.
+        build_agent: Builds the Market Agent from the loaded tools, for example with build_market_agent.
+
+    Returns:
+        ask_market_agent.
+    """
+    agent = None
+
+    @tool(parse_docstring=True)
+    async def ask_market_agent(task: str, runtime: ToolRuntime[FarmerContext, AgriVibeState]) -> Command:
+        """Ask the Market Agent for rice prices: this week's or a past week's market price for Nadu or Samba, the trend over the last six weeks, and the government guaranteed price.
+
+        Use it for price questions and for decisions about selling. It does not need a saved field.
+
+        Args:
+            task: What you need, for example 'Nadu market price last week' or 'This week's price, trend
+                and guaranteed price for both Nadu and Samba'.
+        """
+        nonlocal agent
+        if not await market.ensure():
+            return save_finding("market", market_unavailable("the market server can't be reached"), runtime)
+        if agent is None:
+            agent = build_agent(market)
+        try:
+            result = await agent.ainvoke({"messages": [{"role": "user", "content": task}]})
+            report = result["structured_response"]  # a MarketReport
+            # An unknown variety or week is not an outage: the agent says so and data stays empty.
+            finding = Finding(summary=report.summary, data=report.data)
+        except Exception as error:
+            # A tool that raises (the server went away mid-call) ends the agent's run and lands here.
+            logger.exception("%s failed", agent.name)
+            finding = market_unavailable(str(error) or type(error).__name__)
+        return save_finding("market", finding, runtime)
+
+    return ask_market_agent

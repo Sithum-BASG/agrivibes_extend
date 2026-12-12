@@ -29,7 +29,9 @@ class Finding(BaseModel):
     data: dict[str, Any] = Field(
         description=(
             "weather and farm_context: FieldSat's reply as the server sent it, such as rainfall_last_7_days_mm "
-            "or ndvi_change_percentage. knowledge: found and citations. Empty if the specialist or its tool failed."
+            "or ndvi_change_percentage. knowledge: found and citations. market: the market server's replies, "
+            "keys prefixed by variety, such as nadu_market_price_lkr_per_kg. "
+            "Empty if the specialist or its tool failed, or the market had no data."
         )
     )
 
@@ -48,7 +50,9 @@ class ChatResponse(BaseModel):
         description="What the orchestrator saved about the farmer's need: field_id, crop, problem, timeframe."
     )
     findings: dict[str, Finding] = Field(
-        description="What each specialist reported for this message, by name: weather, farm_context, knowledge."
+        description=(
+            "What each specialist reported for this message, by name: weather, farm_context, knowledge, market."
+        )
     )
     trace_id: str | None = Field(
         default=None, description="The Langfuse trace of this turn. Send it to POST /feedback. None without tracing."
