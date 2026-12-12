@@ -5,7 +5,8 @@ from agrivibe.core.tracing import create_tracer
 from agrivibe.dependencies import get_chat_service
 from agrivibe.main import app
 from agrivibe.service.chatting import ChatService
-from tests.test_chat import FIELD_STATE, chat, use_orchestrator
+from tests.agents import chat, use_orchestrator
+from tests.test_chat import FIELD_STATE
 
 
 class RecordingTracer(BaseCallbackHandler):
