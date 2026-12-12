@@ -6,7 +6,12 @@ from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.messages import AIMessage, BaseMessage
 from langgraph.store.base import BaseStore
 
-from agrivibe.agents.orchestrator.memory import FarmerContext, load_facts, threads_namespace
+from agrivibe.agents.orchestrator.memory import (
+    FarmerContext,
+    checkpoint_thread_id,
+    load_facts,
+    threads_namespace,
+)
 from agrivibe.core.guardrails import record, start_recording
 from agrivibe.core.tracing import Observability, run_config
 from agrivibe.models.chat import ChatResponse
@@ -61,7 +66,8 @@ class ChatService:
         Args:
             message: What the farmer wrote.
             user_id: Who wrote it. Keys the farmer's long-term memory.
-            thread_id: The conversation to continue. A new one is started when empty.
+            thread_id: The conversation to continue. A new one is started when empty. It is only
+                looked up among this farmer's own conversations.
 
         Returns:
             The reply, the tools the orchestrator called for it, the saved requirements and
@@ -75,7 +81,9 @@ class ChatService:
         result = await self.orchestrator.ainvoke(
             # The empty findings and changes clear the last turn's (see merge_findings and merge_changes).
             {"messages": [{"role": "user", "content": message}], "findings": {}, "memory_changes": []},
-            run_config("chat", thread_id, tracer, user_id, self.tags),
+            run_config(
+                "chat", checkpoint_thread_id(user_id, thread_id), tracer, user_id, self.tags, session_id=thread_id
+            ),
             context=FarmerContext(user_id=user_id),
         )
         memory = await load_facts(self.store, user_id)
