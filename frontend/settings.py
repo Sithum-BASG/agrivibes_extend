@@ -29,4 +29,6 @@ SUGGESTIONS = [
     "Is field SL-PADDY-SAT-FAIL stressed?",
     "Has it rained much on field SL-PADDY-WEATHER-FAIL?",
     "Should I apply urea on field SL-PADDY-SLOW this week?",
+    "What was the price of Nadu rice last week?",
+    "Should I sell my harvest now or wait two weeks? My field is Minneriya.",
 ]
