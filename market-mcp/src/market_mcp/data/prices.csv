@@ -1,0 +1,15 @@
+# MADE-UP DATA for the AgriVibe assignment. Not real market prices.
+# Market: Dambulla (made-up). weeks_ago 0 is the current week, 5 is five weeks back.
+variety,weeks_ago,price_lkr_per_kg
+Nadu,5,121
+Nadu,4,122
+Nadu,3,124
+Nadu,2,123
+Nadu,1,126
+Nadu,0,128
+Samba,5,142
+Samba,4,144
+Samba,3,145
+Samba,2,147
+Samba,1,149
+Samba,0,152
