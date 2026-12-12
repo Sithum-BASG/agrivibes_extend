@@ -47,13 +47,26 @@ def test_guaranteed() -> None:
         ("5 weeks ago", 5),
         ("2026-12-09", 1),
         ("2026-11-09", 5),
+        ("2026-12-18", 0),
+        ("  Last Week ", 1),
     ],
 )
 def test_weeks_ago(week: str, expected: int) -> None:
     assert weeks_ago(week, TODAY) == expected
 
 
-@pytest.mark.parametrize("week", ["6 weeks ago", "2026-11-08", "2027-01-04", "next week", ""])
+@pytest.mark.parametrize(
+    "week",
+    [
+        "6 weeks ago",
+        "2026-11-08",
+        "2027-01-04",
+        "2026-02-31",
+        "9999999999999999999999 weeks ago",
+        "next week",
+        "",
+    ],
+)
 def test_weeks_ago_rejects_out_of_window(week: str) -> None:
     with pytest.raises(UnknownWeek):
         weeks_ago(week, TODAY)
