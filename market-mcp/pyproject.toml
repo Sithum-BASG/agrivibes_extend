@@ -6,6 +6,7 @@ build-backend = "hatchling.build"
 name = "market-mcp"
 version = "0.1.0"
 description = "Made-up weekly paddy prices for AgriVibe, served over MCP with FastMCP"
+readme = "README.md"
 requires-python = ">=3.12,<3.15"
 license = { text = "UNLICENSED" }
 dependencies = [

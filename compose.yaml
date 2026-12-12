@@ -6,6 +6,10 @@ services:
     env_file: .env
     restart: unless-stopped
 
+  market-mcp:
+    build: ./market-mcp
+    restart: unless-stopped
+
   backend:
     build: ./backend
     env_file: .env
