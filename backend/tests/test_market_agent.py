@@ -25,6 +25,7 @@ async def test_report_data_comes_from_tools_not_model():
     report = (await build_market_agent(model, market).ainvoke(
         {"messages": [{"role": "user", "content": "Nadu last week"}]}))["structured_response"]
     assert report.data["nadu_market_price_lkr_per_kg"] == 126   # data is the server's, not the model's
+    assert report.summary == "Nadu was 999 LKR/kg last week."   # the summary is the model's, unchanged
 
 
 async def test_partial_success_keeps_only_successful_values():
@@ -34,4 +35,15 @@ async def test_partial_success_keeps_only_successful_values():
                                        AIMessage(content="No data for Suwandel. Nadu guaranteed price is 115 LKR/kg.")])
     report = (await build_market_agent(model, market, [ToolErrorCounter()]).ainvoke(
         {"messages": [{"role": "user", "content": "x"}]}))["structured_response"]
-    assert report.data == {"nadu_guaranteed_price_lkr_per_kg": 115, "nadu_season": "2026/27 Maha", "source": "made-up data"}
+    assert report.data == {
+        "nadu_guaranteed_price_lkr_per_kg": 115, "nadu_season": "2026/27 Maha", "source": "made-up data",
+    }
+
+
+async def test_only_call_failing_gives_empty_data():
+    market = await load_fake_market()
+    model = ScriptedChatModel(replies=[calls(("get_market_price", {"variety": "Suwandel"})),
+                                       AIMessage(content="No price data for Suwandel.")])
+    report = (await build_market_agent(model, market, [ToolErrorCounter()]).ainvoke(
+        {"messages": [{"role": "user", "content": "Suwandel price"}]}))["structured_response"]
+    assert report.data == {} and report.summary == "No price data for Suwandel."

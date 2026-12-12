@@ -1,3 +1,5 @@
+import asyncio
+
 from langchain_core.tools import StructuredTool
 
 from agrivibe.core.guardrails import start_recording
@@ -27,6 +29,16 @@ async def test_unreachable_market_does_not_raise_and_retries():
     assert await market.ensure() is False and market.tools == []
     market.source = fake_market()  # the server "comes back"
     assert await market.ensure() is True
+
+
+async def test_a_market_server_that_hangs_counts_as_unavailable(monkeypatch, caplog):
+    async def hangs(source):
+        await asyncio.sleep(60)
+
+    monkeypatch.setattr("agrivibe.core.mcp.load_mcp", hangs)
+    market = MarketTools("http://market.test/mcp", connect_timeout_s=0.01)
+    assert await market.ensure() is False and market.tools == []
+    assert "did not answer within 0.01s" in caplog.text
 
 
 async def test_fail_soft_list_fields_returns_message_and_records():
@@ -67,5 +79,7 @@ async def test_fake_market_serves_the_pinned_numbers():
     data = reply.artifact["structured_content"]
     assert (data["variety"], data["week_start"], data["market_price_lkr_per_kg"]) == ("Nadu", "2026-12-14", 128)
     assert [week["market_price_lkr_per_kg"] for week in data["recent_weeks"]] == [121, 122, 124, 123, 126, 128]
-    reply = await guaranteed.ainvoke({"type": "tool_call", "id": "2", "name": guaranteed.name, "args": {"variety": "Samba"}})
+    reply = await guaranteed.ainvoke(
+        {"type": "tool_call", "id": "2", "name": guaranteed.name, "args": {"variety": "Samba"}}
+    )
     assert reply.artifact["structured_content"]["guaranteed_price_lkr_per_kg"] == 125

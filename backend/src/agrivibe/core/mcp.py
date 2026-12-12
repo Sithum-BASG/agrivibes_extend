@@ -1,12 +1,17 @@
-"""The FieldSat MCP server's tools, loaded as LangChain tools, and its instructions for using them.
+"""The MCP servers' tools, loaded as LangChain tools, and their instructions for using them.
 
-FieldSat (built in Level 6 Lesson 3) runs as its own process. This app never imports
-its code: it asks the server which tools it has, over MCP, when the app starts.
+FieldSat (built in Level 6 Lesson 3) and the market server run as their own processes. This
+app never imports their code: it asks each server which tools it has, over MCP.
+
+FieldSat is required and is loaded once, when the app starts. The market server is optional:
+`MarketTools` loads it when a chat turn first needs it and tries again on later turns while it
+is down. `fail_soft` wraps a tool so that a server that goes away mid-chat gives the model a
+fixed "unavailable" message instead of ending the turn.
 
 How to use the tools (which one to call first, what each argument means) is the server's
 business, because only the server knows when its tools change. So the agents' own prompts
 never describe the tools: each tool's description and argument schema come from the server,
-and the server's instructions are added to the prompt of every agent that uses FieldSat.
+and the server's instructions are added to the prompt of every agent that uses them.
 """
 
 import asyncio
@@ -107,8 +112,9 @@ class MarketTools:
     and returns False; the next call tries again, so the tools appear once the server is back.
     """
 
-    def __init__(self, source: str | FastMCP):
+    def __init__(self, source: str | FastMCP, connect_timeout_s: float = 5.0):
         self.source = source  # the server's URL, or a FastMCP server in tests
+        self.connect_timeout_s = connect_timeout_s  # a load that takes longer counts as unavailable
         self.tools: list[BaseTool] = []  # empty until the server has been reached
         self.instructions = ""
         self._lock = asyncio.Lock()  # one load at a time, so concurrent turns do not connect twice
@@ -128,7 +134,14 @@ class MarketTools:
             if self.available:
                 return True
             try:
-                self.tools, self.instructions = await load_mcp(self.source)
+                # Runs on every turn that needs prices while the server is down, so a hung server must not stall it.
+                self.tools, self.instructions = await asyncio.wait_for(
+                    load_mcp(self.source), timeout=self.connect_timeout_s
+                )
+            except TimeoutError:
+                logger.warning(
+                    "market MCP server at %s did not answer within %ss", self.source, self.connect_timeout_s
+                )
             except Exception as error:  # noqa: BLE001 - the market is optional: warn and try again next time
                 logger.warning("market MCP server unavailable at %s: %s", self.source, error)
             return self.available
@@ -157,6 +170,9 @@ class _FailSoftTool(BaseTool):
             return self._fallback(error)
 
     async def _arun(self, *args: Any, config: RunnableConfig, run_manager: Any = None, **kwargs: Any) -> Any:
+        # The inner tool's _arun, not its ainvoke: _arun returns the (content, artifact) pair, which this tool's
+        # own ainvoke turns into the ToolMessage. ainvoke would hand back only the content and drop the artifact
+        # (the server's structured reply, which the agents' reports are built from).
         try:
             return await self.inner._arun(*args, config=config, run_manager=run_manager, **kwargs)
         except Exception as error:  # noqa: BLE001 - any failure becomes the fixed message
