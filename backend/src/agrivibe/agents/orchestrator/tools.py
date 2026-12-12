@@ -9,6 +9,7 @@ specialist's report to the findings.
 import json
 import logging
 from collections.abc import Callable
+from datetime import UTC, date, datetime
 from typing import Any
 
 from langchain.messages import ToolMessage
@@ -16,7 +17,19 @@ from langchain.tools import BaseTool, ToolRuntime, tool
 from langgraph.types import Command
 
 from agrivibe.agents.fieldsat import FieldContext
-from agrivibe.agents.orchestrator.memory import AgriVibeState, FarmerContext, Finding, Requirements
+from agrivibe.agents.orchestrator.memory import (
+    FACTS_KEY,
+    AgriVibeState,
+    FarmerContext,
+    FarmerFacts,
+    Finding,
+    Requirements,
+    facts_namespace,
+    merge_facts,
+    normalise_variety,
+    parse_sowing_date,
+    read_facts,
+)
 from agrivibe.core.guardrails import record
 from agrivibe.core.mcp import MarketTools
 
@@ -81,13 +94,76 @@ def save_requirements(
         timeframe: The period it is about, for example "this week". Use "now" if the farmer gave none.
     """
     requirements = Requirements(field_id=field_id, crop=crop, problem=problem, timeframe=timeframe)
-    # Long-term memory: the farmer's field is still known in their next conversation.
-    if runtime.store is not None:
-        runtime.store.put(("farmers", runtime.context.user_id), "farm", {"field_id": field_id, "crop": crop})
     return Command(update={
         "requirements": requirements,
         "messages": [ToolMessage(f"Saved: {requirements}", tool_call_id=runtime.tool_call_id)],
     })
+
+
+# Today's date, the latest a sowing date can be. Tests replace it to fix the clock.
+today: Callable[[], date] = date.today
+
+
+def stated_facts(field_id: str | None, variety: str | None, sowing_date: str | None, on: date) -> FarmerFacts:
+    """Cleans the facts the farmer gave: skips empty ones, writes the variety one way, checks the date.
+
+    Raises ValueError for a sowing date that does not exist or has not happened yet.
+    """
+    facts: FarmerFacts = {}
+    if field_id and field_id.strip():
+        facts["field_id"] = field_id.strip()
+    if variety and variety.strip():
+        facts["variety"] = normalise_variety(variety)
+    if sowing_date and sowing_date.strip():
+        facts["sowing_date"] = parse_sowing_date(sowing_date, on).isoformat()
+    return facts
+
+
+@tool(parse_docstring=True)
+async def save_farmer_facts(
+    runtime: ToolRuntime[FarmerContext, AgriVibeState],
+    field_id: str | None = None,
+    variety: str | None = None,
+    sowing_date: str | None = None,
+) -> Command:
+    """Remember facts about the farmer's own farm for their next conversations.
+
+    Call it only with facts the farmer stated as true about their own farm in this conversation.
+    Never save a fact you inferred or guessed, or one the farmer hedged ("I think it might be..."):
+    ask them to confirm instead. Pass only the facts the farmer gave; the others stay as saved.
+
+    Args:
+        field_id: The field's ID, exactly as FieldSat gives it, for example SL-PADDY-MINNERIYA. A field
+            the farmer names, such as "my Minneriya field", is found with list_fields.
+        variety: The rice variety, for example Bg 300.
+        sowing_date: When the field was sown, as YYYY-MM-DD, or MM-DD when the farmer gave no year.
+    """
+
+    def reply(text: str, changes: list[str] | None = None) -> Command:
+        update: dict = {"messages": [ToolMessage(text, tool_call_id=runtime.tool_call_id)]}
+        if changes:
+            update["memory_changes"] = changes
+        return Command(update=update)
+
+    try:
+        new = stated_facts(field_id, variety, sowing_date, today())
+    except ValueError as error:
+        return reply(f"Not saved: {error}. Ask the farmer to confirm.")
+    store, user_id = runtime.store, runtime.context.user_id
+    try:
+        if store is None:
+            raise RuntimeError("the orchestrator has no store")
+        # Read errors stop the save: merging over facts that failed to load would overwrite them.
+        old = await read_facts(store, user_id)
+        facts, changes = merge_facts(old, new)
+        if changes:
+            facts["updated_at"] = datetime.now(UTC).isoformat()
+            await store.aput(facts_namespace(user_id), FACTS_KEY, dict(facts))
+    except Exception as error:
+        logger.exception("save_farmer_facts failed")
+        record("memory_unavailable", f"save_farmer_facts: {error}")
+        return reply("Could not save the farm details right now.")
+    return reply(f"Saved. Changes: {'; '.join(changes) or 'none'}", changes)
 
 
 def make_specialist_tools(weather_agent, farm_context_agent, knowledge_agent, advisory_agent) -> list[BaseTool]:

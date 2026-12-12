@@ -6,7 +6,7 @@ from langgraph.types import Checkpointer
 
 from agrivibe.agents.orchestrator.memory import AgriVibeState, FarmerContext, remember_the_farm
 from agrivibe.agents.orchestrator.prompts import SYSTEM_PROMPT
-from agrivibe.agents.orchestrator.tools import make_specialist_tools, save_requirements
+from agrivibe.agents.orchestrator.tools import make_specialist_tools, save_farmer_facts, save_requirements
 from agrivibe.core.mcp import FieldSat, fail_soft, pick_tools
 
 FIELDSAT_UNAVAILABLE = "FieldSat is unavailable, so the field list can't be checked right now."
@@ -39,7 +39,7 @@ def build_orchestrator(
         advisory_agent: Built by build_advisory_agent.
         checkpointer: Saves each thread's state (messages, requirements, findings), so the
             farmer can ask follow-up questions.
-        store: Long-term memory shared by every thread. Holds each farmer's saved field.
+        store: Long-term memory shared by every thread. Holds each farmer's saved facts.
         guardrails: Middleware that runs before the rest (Lesson 3): moderation, PII redaction, call limits.
         market_tool: ask_market_agent, built by make_market_tool. Without it the orchestrator has no prices.
 
@@ -51,6 +51,7 @@ def build_orchestrator(
         # If FieldSat goes away after startup, the farmer hears so instead of the turn failing.
         fail_soft(list_fields, FIELDSAT_UNAVAILABLE),
         save_requirements,
+        save_farmer_facts,
         *make_specialist_tools(weather_agent, farm_context_agent, knowledge_agent, advisory_agent),
         *([market_tool] if market_tool is not None else []),
     ]

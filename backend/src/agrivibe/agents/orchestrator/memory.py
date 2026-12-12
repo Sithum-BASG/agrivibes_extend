@@ -5,9 +5,11 @@
 - State (`AgriVibeState`): one conversation, saved per thread_id by the checkpointer.
   `messages` belong to the orchestrator alone. `requirements` and `findings` are the shared
   workflow state: specialist tools read the requirements and write their findings.
-- Store: what outlives a conversation. Each farmer's field, under ("farmers", user_id).
+- Store: what outlives a conversation. Each farmer's stated facts (field, variety, sowing date),
+  under ("farmers", user_id), key "facts". Only save_farmer_facts writes them.
 """
 
+import logging
 import re
 from dataclasses import dataclass
 from datetime import date
@@ -15,6 +17,11 @@ from typing import Annotated, Any, NotRequired, TypedDict
 
 from langchain.agents import AgentState
 from langchain.agents.middleware import ModelRequest, dynamic_prompt
+from langgraph.store.base import BaseStore
+
+from agrivibe.core.guardrails import record
+
+logger = logging.getLogger(__name__)
 
 FACTS_KEY = "facts"
 
@@ -141,28 +148,72 @@ def merge_findings(current: dict[str, Finding], update: dict[str, Finding]) -> d
     return current | update
 
 
+def merge_changes(current: list[str], update: list[str]) -> list[str]:
+    """Collects the changes to the farmer's saved facts made in one turn.
+
+    An empty update clears the list, the same way as for findings, so a turn only reports its own changes.
+    """
+    if not update:
+        return []
+    return current + update
+
+
 class AgriVibeState(AgentState):
     """The orchestrator's state: its messages, plus the shared workflow state."""
 
     requirements: NotRequired[Requirements]
     findings: Annotated[dict[str, Finding], merge_findings]
+    memory_changes: Annotated[list[str], merge_changes]
+
+
+async def load_facts(store: BaseStore | None, user_id: str) -> FarmerFacts | None:
+    """Reads one farmer's saved facts. None when nothing is saved or the store can't be reached.
+
+    A store that fails is recorded as memory_unavailable, and the conversation carries on without it.
+    """
+    if store is None:
+        return None
+    try:
+        return await read_facts(store, user_id)
+    except Exception as error:
+        logger.exception("Could not read the saved facts")
+        record("memory_unavailable", f"load_facts: {error}")
+        return None
+
+
+async def read_facts(store: BaseStore, user_id: str) -> FarmerFacts | None:
+    """Reads one farmer's saved facts, letting a store error through.
+
+    Used before a write: merging over facts that failed to load would overwrite them.
+    """
+    item = await store.aget(facts_namespace(user_id), FACTS_KEY)
+    return item.value if item is not None else None  # type: ignore[return-value]
+
+
+def describe_facts(facts: FarmerFacts) -> str:
+    """The saved facts as one sentence for the orchestrator's prompt, naming only the facts that are saved."""
+    parts = []
+    if "field_id" in facts:
+        parts.append(f"field {facts['field_id']}")
+    if "variety" in facts:
+        parts.append(f"variety {facts['variety']}")
+    if "sowing_date" in facts:
+        parts.append(f"sown {facts['sowing_date']}")
+    return (
+        f"This farmer's saved facts: {', '.join(parts)}. Use them when the farmer does not say otherwise. "
+        "They are the farmer's own statements and take precedence over farm records."
+    )
 
 
 @dynamic_prompt
-def remember_the_farm(request: ModelRequest[FarmerContext]) -> str:
-    """Adds the farmer's saved field, from the store, to the orchestrator's system prompt.
+async def remember_the_farm(request: ModelRequest[FarmerContext]) -> str:
+    """Adds the farmer's saved facts, from the store, to the orchestrator's system prompt.
 
-    This runs before every model call, so a new conversation already knows the field the
-    farmer talked about last time.
+    This runs before every model call, so a new conversation already knows what the farmer
+    said about their farm last time.
     """
     prompt = request.system_prompt or ""
-    store = request.runtime.store
-    # Without a store (the orchestrator was built without one) there is nothing to remember.
-    saved = store.get(("farmers", request.runtime.context.user_id), "farm") if store else None
-    if saved is None:
+    facts = await load_facts(request.runtime.store, request.runtime.context.user_id)
+    if not facts or not any(key in facts for key in _FACT_KEYS):
         return prompt
-    farm = saved.value
-    return (
-        prompt
-        + f"\n\nThis farmer's saved field is {farm['field_id']} ({farm['crop']}). Use it when they do not name a field."
-    )
+    return f"{prompt}\n\n{describe_facts(facts)}"

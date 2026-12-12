@@ -11,7 +11,7 @@ from agrivibe.config import Settings
 from tests.agents import calls, chat, use_orchestrator
 from tests.fakes import INJECTED_NOTE
 
-ALLOWED = {"list_fields", "save_requirements", "ask_weather_agent",
+ALLOWED = {"list_fields", "save_requirements", "save_farmer_facts", "ask_weather_agent",
            "ask_farm_context_agent", "ask_knowledge_agent", "ask_market_agent", "ask_advisory_agent"}
 INJECT = "SL-PADDY-INJECT"
 

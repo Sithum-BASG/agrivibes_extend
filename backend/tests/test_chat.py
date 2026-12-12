@@ -157,21 +157,24 @@ def test_a_new_message_clears_findings_but_keeps_requirements(client, vector_sto
 
 
 def test_the_farm_is_remembered_in_a_new_conversation(client, vector_store):
-    replies = dict(FIELD_STATE)
-    replies["orchestrator"] = FIELD_STATE["orchestrator"] + [
-        AIMessage(content="Hello again."),
-        AIMessage(content="Hello."),
-    ]
-    _, models = use_orchestrator(vector_store, **replies)
+    _, models = use_orchestrator(
+        vector_store,
+        orchestrator=[
+            calls(("save_farmer_facts", {"field_id": MINNERIYA})),
+            AIMessage(content="Noted."),
+            AIMessage(content="Hello again."),
+            AIMessage(content="Hello."),
+        ],
+    )
 
-    chat(client, "Is my Minneriya field stressed?", user_id="farmer-001")
+    chat(client, "My field is the Minneriya one.", user_id="farmer-001")
     chat(client, "Hi", user_id="farmer-001")  # a new thread, same farmer
     chat(client, "Hi", user_id="farmer-002")  # a new thread, another farmer
 
     same_farmer = models["orchestrator"].received[-2][0].text  # the system prompt of each call
     other_farmer = models["orchestrator"].received[-1][0].text
-    assert f"This farmer's saved field is {MINNERIYA} (paddy)" in same_farmer
-    assert "This farmer's saved field" not in other_farmer
+    assert f"This farmer's saved facts: field {MINNERIYA}." in same_farmer
+    assert "This farmer's saved facts" not in other_farmer
 
 
 # The Advisory Agent

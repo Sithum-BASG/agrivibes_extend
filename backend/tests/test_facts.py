@@ -69,3 +69,18 @@ def test_same_values_no_changes():
 
 def test_date_correction():
     assert merge_facts(THREE, {"sowing_date": "2026-10-12"})[1] == ["sowing_date: 2026-10-10 → 2026-10-12"]
+
+
+def test_leap_day_without_year_takes_the_last_leap_year():
+    assert parse_sowing_date("02-29", TODAY) == date(2024, 2, 29)
+
+
+def test_today_is_a_valid_sowing_date():
+    assert parse_sowing_date("12-16", TODAY) == TODAY
+    assert parse_sowing_date("2026-12-16", TODAY) == TODAY
+
+
+def test_field_change_keeps_crop_details_given_with_it():
+    facts, changes = merge_facts(THREE, {"field_id": KW, "variety": "Bg 300", "sowing_date": "2026-11-01"})
+    assert facts == {"field_id": KW, "variety": "Bg 300", "sowing_date": "2026-11-01"}
+    assert changes == [f"field_id: {M} → {KW}", "sowing_date: 2026-10-10 → 2026-11-01"]
