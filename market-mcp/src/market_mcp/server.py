@@ -45,12 +45,12 @@ def create_server(today: Callable[[], date] = date.today) -> FastMCP:
         week is this_week, last_week, N_weeks_ago (N 0 to 5) or a date in the last six weeks.
         Also returns the last six weekly prices, oldest first. Made-up data.
         """
+        now = today()  # read the clock once, so ago and the week dates cannot straddle midnight
         try:
             name = canonical_variety(variety)
-            ago = weeks_ago(week, today())
+            ago = weeks_ago(week, now)
         except (UnknownVariety, UnknownWeek) as error:
             raise ToolError(str(error)) from error
-        now = today()
         return {
             "variety": name,
             "week_start": week_start(now, ago).isoformat(),
