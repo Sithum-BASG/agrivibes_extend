@@ -14,13 +14,15 @@ from tests.fakes import UNREACHABLE_MARKET, fake_market, load_fake_fieldsat
 
 MINNERIYA = "SL-PADDY-MINNERIYA"
 UNAVAILABLE = "Market price information is unavailable right now"
+UNAVAILABLE_ANSWER = "I can't get market prices right now, so I can't tell you last week's Nadu price."
 
-def price_question() -> dict:
+
+def price_question(answer: str = "Nadu was 126 LKR/kg last week at Dambulla (made-up data).") -> dict:
     """Scripted replies for "What was the price of Nadu rice last week?". Fresh messages on each call."""
     return {
         "orchestrator": [
             calls(("ask_market_agent", {"task": "Nadu market price last week"})),
-            AIMessage(content="Nadu was 126 LKR/kg last week at Dambulla (made-up data)."),
+            AIMessage(content=answer),
         ],
         "market_agent": [
             calls(("get_market_price", {"variety": "Nadu", "week": "last_week"})),
@@ -103,26 +105,28 @@ def test_top_dressing_question_does_not_call_market(client, vector_store):
 
 
 def test_market_unreachable_gives_unavailable_finding(client, vector_store):
-    _, models = use_orchestrator(vector_store, market=MarketTools(UNREACHABLE_MARKET), **price_question())
+    _, models = use_orchestrator(vector_store, market=MarketTools(UNREACHABLE_MARKET), **price_question(UNAVAILABLE_ANSWER))
 
     body = chat(client, "What was the price of Nadu rice last week?")
 
     market = body["findings"]["market"]
     assert market["summary"].startswith(UNAVAILABLE) and market["data"] == {}
-    assert "tool_error" in body["guardrails"]
+    assert "tool_error" in body["guardrails"]  # the response lists each guardrail once, so no count here
+    assert body["answer"] == UNAVAILABLE_ANSWER
     assert models["market_agent"].calls == 0
 
 
 def test_market_dies_mid_call_gives_unavailable_finding(client, vector_store):
     market = MarketTools(fake_market())
     market.tools = [_raising_tool("get_market_price"), _raising_tool("get_guaranteed_price")]  # loaded, then gone
-    use_orchestrator(vector_store, market=market, **price_question())
+    use_orchestrator(vector_store, market=market, **price_question(UNAVAILABLE_ANSWER))
 
     body = chat(client, "What was the price of Nadu rice last week?")
 
     finding = body["findings"]["market"]
     assert finding["summary"].startswith(UNAVAILABLE) and finding["data"] == {}
-    assert "tool_error" in body["guardrails"]
+    assert "tool_error" in body["guardrails"]  # the response lists each guardrail once, so no count here
+    assert body["answer"] == UNAVAILABLE_ANSWER
 
 
 def test_unknown_variety_is_no_data_not_unavailable(vector_store):

@@ -233,16 +233,16 @@ def make_market_tool(market: MarketTools, build_agent: Callable[[MarketTools], A
         nonlocal agent
         if not await market.ensure():
             return save_finding("market", market_unavailable("the market server can't be reached"), runtime)
-        if agent is None:
-            agent = build_agent(market)
         try:
+            if agent is None:
+                agent = build_agent(market)
             result = await agent.ainvoke({"messages": [{"role": "user", "content": task}]})
             report = result["structured_response"]  # a MarketReport
             # An unknown variety or week is not an outage: the agent says so and data stays empty.
             finding = Finding(summary=report.summary, data=report.data)
         except Exception as error:
             # A tool that raises (the server went away mid-call) ends the agent's run and lands here.
-            logger.exception("%s failed", agent.name)
+            logger.exception("ask_market_agent failed")
             finding = market_unavailable(str(error) or type(error).__name__)
         return save_finding("market", finding, runtime)
 
