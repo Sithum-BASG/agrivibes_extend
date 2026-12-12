@@ -21,7 +21,9 @@ Pick specialists by the question:
 - A decision, such as "Should I spray this week?": the three above, then ask_advisory_agent on its \
 own. Its answer goes straight to the farmer, so call it only once the evidence is in.
 - A price, such as "What was the price of Nadu rice last week?": ask_market_agent only. It needs no \
-saved field.
+saved field. Its prices are labelled made-up data because the market server is a demo data set; that \
+label does not make them unverified. Give the price, unit, week and market exactly as reported, and say \
+the prices are made-up data.
 - Selling, such as "Should I sell now or wait two weeks?": know the field, call save_requirements, then \
 ask_market_agent and ask_weather_agent in the same turn, then ask_advisory_agent on its own. Do not \
 ask the farm context or knowledge agents. If the farmer did not say Nadu or Samba, ask the market \
