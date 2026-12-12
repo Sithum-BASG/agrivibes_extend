@@ -9,8 +9,9 @@ from functools import lru_cache
 from fastapi import Request
 from langchain_pinecone import PineconeVectorStore
 from langfuse.langchain import CallbackHandler
+from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.memory import InMemorySaver
-from langgraph.store.memory import InMemoryStore
+from langgraph.store.base import BaseStore
 
 from agrivibe.agents.advisory import build_advisory_agent
 from agrivibe.agents.advisory.prompts import SYSTEM_PROMPT as ADVISORY_PROMPT
@@ -99,7 +100,13 @@ def get_answer_service() -> AnswerService:
     return AnswerService(rag_agent, get_tracer())
 
 
-def build_chat_service(settings: Settings, fieldsat: FieldSat, market: MarketTools) -> ChatService:
+def build_chat_service(
+    settings: Settings,
+    fieldsat: FieldSat,
+    market: MarketTools,
+    store: BaseStore,
+    checkpointer: BaseCheckpointSaver,
+) -> ChatService:
     """Builds the specialists and the orchestrator that calls them.
 
     Called once, from the lifespan in main.py: the FieldSat tools are only known after
@@ -137,8 +144,6 @@ def build_chat_service(settings: Settings, fieldsat: FieldSat, market: MarketToo
     advisory_agent = build_advisory_agent(
         model, [*advisory_guardrails(settings), *prompt_tracing(settings, "agrivibe-advisory", ADVISORY_PROMPT)]
     )
-    # Both live in process memory, so they reset when the app restarts.
-    # In production they would be database-backed (Postgres, Redis).
     orchestrator = build_orchestrator(
         model,
         fieldsat,
@@ -146,8 +151,8 @@ def build_chat_service(settings: Settings, fieldsat: FieldSat, market: MarketToo
         farm_context_agent,
         knowledge_agent,
         advisory_agent,
-        checkpointer=InMemorySaver(),
-        store=InMemoryStore(),
+        checkpointer=checkpointer,
+        store=store,
         guardrails=[*orchestrator_guardrails(
             settings,
             openai_moderation(settings.openai_api_key.get_secret_value(), settings.moderation_model)

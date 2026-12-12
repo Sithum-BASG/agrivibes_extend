@@ -1,11 +1,13 @@
 import logging
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from langgraph.checkpoint.memory import InMemorySaver
 
 from agrivibe.api import ask, chat, feedback, knowledge
 from agrivibe.core.mcp import MarketTools, load_fieldsat
+from agrivibe.core.store import open_store
 from agrivibe.dependencies import build_chat_service, get_settings
 
 # Print our own INFO lines, such as how long each rerank took. Libraries stay at WARNING.
@@ -22,6 +24,7 @@ async def lifespan(app: FastAPI):
     lru_cache function in dependencies.py. Like the API keys, FieldSat is required:
     the app refuses to start if the server cannot be reached. The market server is
     optional: if it is down, the app starts anyway and tries again on each price question.
+    Farmer facts live in Postgres when DATABASE_URL is set; the store stays open until shutdown.
     """
     settings = get_settings()
     fieldsat = await load_fieldsat(settings.fieldsat_url)
@@ -33,8 +36,14 @@ async def lifespan(app: FastAPI):
         logger.warning(
             "Market server unreachable at %s; prices will be unavailable until it is up", settings.market_url
         )
-    app.state.chat_service = build_chat_service(settings, fieldsat, market)
-    yield
+    async with AsyncExitStack() as stack:
+        app.state.store = await stack.enter_async_context(open_store(settings.database_url))
+        # Conversation threads stay in process memory: only farmer facts need to survive a restart.
+        app.state.checkpointer = InMemorySaver()
+        app.state.chat_service = build_chat_service(
+            settings, fieldsat, market, app.state.store, app.state.checkpointer
+        )
+        yield
 
 
 app = FastAPI(

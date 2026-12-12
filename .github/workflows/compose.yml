@@ -15,6 +15,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - run: cp .env.example .env
+      - run: cp .env.example .env && echo "POSTGRES_PASSWORD=ci-placeholder" >> .env
       - run: docker compose config --quiet
       - run: docker compose build
