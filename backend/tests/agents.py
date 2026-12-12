@@ -36,8 +36,8 @@ def use_orchestrator(vector_store, settings=None, moderate=None, market=None, st
     Pass `settings` to add the guardrails those settings ask for (Lesson 3), and `moderate`
     to stand in for the moderation model. `market` defaults to the fake market server, not yet
     loaded: ask_market_agent loads it on first use, as the app does. `store` is the farmers'
-    long-term memory, a fresh InMemoryStore by default; GET and DELETE /memory use it too. The Market Agent's scripted replies go
-in `market_agent`, since `market` is the server.
+    long-term memory, a fresh InMemoryStore by default; GET and DELETE /memory use it too.
+    The Market Agent's scripted replies go in `market_agent`, since `market` is the server.
 
     Returns the orchestrator and the scripted models by name, so a test can read what
     each model was sent.
