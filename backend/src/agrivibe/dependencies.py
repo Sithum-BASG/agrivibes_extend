@@ -117,6 +117,8 @@ def build_chat_service(
         fieldsat: The tools and instructions loaded from the FieldSat MCP server.
         market: The market MCP server's tools, loaded or not. The Market Agent is built
             the first time they load, so the app starts and chats without the server.
+        store: The farmers' long-term memory, shared by the orchestrator and the chat service.
+        checkpointer: Saves each conversation by thread_id.
 
     Returns:
         The service behind POST /chat.
@@ -161,7 +163,7 @@ def build_chat_service(
         market_tool=market_tool,
     )
     tags = [f"guardrails:{'on' if settings.guardrails else 'off'}"]
-    return ChatService(orchestrator, observability=get_observability(), tags=tags)
+    return ChatService(orchestrator, observability=get_observability(), tags=tags, store=store)
 
 
 def get_chat_service(request: Request) -> ChatService:

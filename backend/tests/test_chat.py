@@ -218,3 +218,11 @@ def test_a_decision_ends_with_the_advisory_agent(client, vector_store):
     assert "weather:\n46 mm of rain expected in 48 hours.\nData: {" in sent
     assert '"heavy_rain_expected": true' in sent
     assert f"knowledge:\nDo not spray before rain. [{passage}]" in sent
+
+
+def test_user_id_with_dot_is_rejected(client, vector_store):
+    use_orchestrator(vector_store)
+
+    for user_id in ("a.b", "farmer 1"):
+        response = client.post("/chat", json={"message": "Hi", "user_id": user_id})
+        assert response.status_code == 422
