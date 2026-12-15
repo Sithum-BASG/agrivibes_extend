@@ -55,6 +55,39 @@ uv run fastapi dev
 
 Open <http://127.0.0.1:8000/docs>. Every endpoint can be tried from that page.
 
+## Settings
+
+Every setting is read from the environment or `.env` by `src/agrivibe/config.py`. Only the two API keys
+are required.
+
+| Variable | Default | What it does |
+|---|---|---|
+| `OPENAI_API_KEY` | required | Chat models, embeddings, moderation and the eval judge |
+| `PINECONE_API_KEY` | required | The vector index and the Pinecone reranker |
+| `CHAT_MODEL` | `openai:gpt-5.6-luna` | The model every agent uses |
+| `EMBEDDING_MODEL`, `EMBEDDING_DIMENSION` | `text-embedding-3-small`, `1536` | Embeddings; the dimension must match the index |
+| `PINECONE_INDEX`, `PINECONE_CLOUD`, `PINECONE_REGION` | `fieldoracle`, `aws`, `us-east-1` | The index, created on first use if it does not exist |
+| `CHUNK_SIZE`, `CHUNK_OVERLAP` | `1000`, `150` | How uploaded PDFs are split |
+| `SEARCH_K` | `4` | Chunks kept per search |
+| `RERANKER`, `RERANK_MODEL`, `RERANK_CANDIDATES` | `pinecone`, `bge-reranker-v2-m3`, `20` | Two-stage retrieval (step 07) |
+| `FIELDSAT_URL` | `http://127.0.0.1:8001/mcp` | FieldSat MCP server; required at startup |
+| `MARKET_URL` | `http://127.0.0.1:8002/mcp` | Market MCP server; optional (step 15) |
+| `MARKET_CONNECT_TIMEOUT_S` | `5` | Longest one attempt to reach the market server may take |
+| `DATABASE_URL` | empty | Postgres for farmer facts; empty keeps them in memory (step 16) |
+| `CORS_ORIGINS` | `["http://localhost:3000"]` | Browser origins allowed to call the API |
+| `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` | empty | Tracing, on when both are set (step 14) |
+| `LANGFUSE_BASE_URL` | `https://cloud.langfuse.com` | Langfuse host |
+| `LANGFUSE_ENVIRONMENT` | `development` | Trace environment; compose sets `production` |
+| `GUARDRAILS` | `true` | `false` switches every guardrail off, for a before/after comparison |
+| `MODERATION`, `MODERATION_MODEL` | `true`, `omni-moderation-latest` | OpenAI input moderation |
+| `MAX_DOSE_KG_PER_HA` | `150` | A fertiliser dose above this per application is withheld |
+| `MAX_MODEL_CALLS`, `MAX_TOOL_CALLS` | `12`, `10` | Limits per chat turn |
+| `JUDGE_MODEL` | `openai:gpt-5.6-luna` | The model that grades golden items in `evals/` |
+
+Two variables are read outside `config.py`: `EVALS_NO_PINECONE=1` runs the evals without Pinecone, the
+same as `--no-pinecone`, and `SSM_PREFIX` makes `deploy/ssm_env.py` load secrets from AWS SSM before starting (an
+earlier Lambda deployment; unset on EC2, where it does nothing).
+
 ## Build log
 
 Each step is one branch and one pull request, merged in class.
@@ -161,7 +194,10 @@ Your output will differ in wording. The shape is fixed:
 | POST | `/documents` | form: `file` (PDF), `category` | `IndexResponse` |
 | POST | `/search` | `{"query", "category"?, "k"?, "rerank"?}` | `SearchResponse` |
 | POST | `/ask` | `{"question", "thread_id"?}` | `AskResponse` |
-| POST | `/chat` | `{"message", "user_id", "thread_id"?}` | `ChatResponse` |
+| POST | `/chat` | `{"message", "user_id", "thread_id"?}` | `ChatResponse`, including `memory` and `memory_changes` (step 16) |
+| POST | `/feedback` | `{"trace_id", "positive", "comment"?}` | 204, no body |
+| GET | `/memory/{user_id}` | | `FarmerMemory`: `{"user_id", "facts"}`, `facts` is `null` when nothing is saved |
+| DELETE | `/memory/{user_id}` | | `ForgetResponse`: `{"user_id", "deleted_facts", "deleted_threads"}` |
 
 The request and response models are in `src/agrivibe/models/`, one module per router. That
 package is the contract a frontend codes against.
@@ -176,26 +212,32 @@ src/agrivibe/
 ├── models/            request and response bodies, one module per router
 │   ├── knowledge.py   IndexResponse, SearchRequest, SearchResponse, Source
 │   ├── ask.py         AskRequest, AskResponse
-│   └── chat.py        ChatRequest, ChatResponse
+│   ├── chat.py        ChatRequest, ChatResponse
+│   └── memory.py      FarmerMemory, ForgetResponse
 ├── api/               HTTP layer: routes only, no logic
 │   ├── knowledge.py   POST /documents, POST /search
 │   ├── ask.py         POST /ask
-│   └── chat.py        POST /chat
+│   ├── chat.py        POST /chat
+│   ├── feedback.py    POST /feedback
+│   └── memory.py      GET and DELETE /memory/{user_id}
 ├── service/           one class per use case
 │   ├── knowledge.py   read PDF, split, tag, upsert; search
 │   ├── answering.py   invoke the RAG agent, format the cited answer, collect sources
-│   └── chatting.py    invoke the orchestrator, report the tools it called
+│   ├── chatting.py    invoke the orchestrator, report the tools it called and the saved facts
+│   └── memory.py      show and delete what is saved about a farmer
 ├── agents/            agent layer: knows nothing about HTTP
 │   ├── fieldoracle/   the RAG agent: tool, prompt, output schema
 │   ├── fieldsat.py    what the FieldSat agents share: FieldContext, FieldReport, FieldSatReport
 │   ├── weather/       rain for one field, from FieldSat
 │   ├── farm_context/  satellite field health for one field, from FieldSat
+│   ├── market/        weekly rice prices, from the market MCP server
 │   ├── advisory/      one recommendation from the other agents' findings
 │   └── orchestrator/  talks to the farmer, calls the specialists as tools, owns central memory
 ├── core/              clients shared by every layer
 │   ├── llm.py         the chat model
 │   ├── reranker.py    the cross-encoder that re-scores search hits
-│   └── mcp.py         the FieldSat tools, loaded over MCP
+│   ├── mcp.py         the FieldSat and market tools, loaded over MCP
+│   └── store.py       the farmers' long-term store: Postgres, or in memory
 └── db/                data access: where the indexed chunks live
     └── vectorstore.py Pinecone, the Category type, search_chunks (search, then rerank)
 ```
@@ -555,6 +597,123 @@ LANGFUSE_SECRET_KEY=sk-lf-...
 
 Send a `POST /chat` and open the trace in Langfuse's Tracing page. The Sessions page shows
 each conversation, turn by turn.
+
+### Step 15 · The Market Agent
+
+Farmers ask whether to sell now or wait, and no agent could see a price. Prices now come from a fifth
+specialist backed by its own MCP server, `market-mcp` (in `../market-mcp`). Its data is two small CSV
+files of made-up weekly prices for Nadu and Samba over six weeks, plus the guaranteed price, and every
+reply says so (`"source": "made-up data"`).
+
+- `core/mcp.py`: `load_mcp` is the generic loader that FieldSat and the market share. `MarketTools`
+  holds the market's tools and instructions. Unlike FieldSat, the market server is optional:
+  `ensure()` tries to load the tools, returns False instead of raising, and tries again on the next
+  call, so the tools appear once the server is back. One attempt may take at most
+  `MARKET_CONNECT_TIMEOUT_S` seconds.
+- `agents/market/`: the Market Agent gets both server tools (`get_market_price`,
+  `get_guaranteed_price`) and the server's instructions. `MarketReportMiddleware` builds a
+  `MarketReport` after the run. The model writes the `summary`; `data` is every successful tool reply
+  merged by code, with keys prefixed by variety (`nadu_market_price_lkr_per_kg`,
+  `samba_guaranteed_price_lkr_per_kg`, `nadu_recent_weeks`).
+- `agents/orchestrator/tools.py`: `make_market_tool` builds `ask_market_agent`. Each call runs
+  `market.ensure()`, builds the agent the first time the tools load, and saves `findings["market"]`.
+  If the server can't be reached, or goes away mid-call, the finding is
+  "Market price information is unavailable right now (...)" with empty `data`, and `tool_error` is
+  recorded.
+- Routing (`agents/orchestrator/prompts.py`): a price question calls `ask_market_agent` only, with no
+  saved field needed. A selling question calls `ask_market_agent` and `ask_weather_agent` together, then
+  `ask_advisory_agent`. Nothing else calls the market. The Advisory prompt gains a rule for selling
+  decisions: compare this week's price with the trend and the guaranteed price, think about rain for
+  harvesting and drying, and advise per type when both were priced.
+- `list_fields` is wrapped with `fail_soft`, so if FieldSat goes away after startup the orchestrator
+  reads "FieldSat is unavailable, so the field list can't be checked right now." instead of the turn
+  failing with a 500.
+
+Start the market server in another terminal (from `../market-mcp`):
+
+```bash
+uv run market-mcp --transport http --port 8002
+```
+
+With it up, `uv run fastapi dev` also prints:
+
+```
+Market tools: get_market_price, get_guaranteed_price
+```
+
+Without it, the app logs a warning and starts anyway. Then:
+
+```bash
+curl -X POST localhost:8000/chat -H "Content-Type: application/json" \
+  -d '{"message": "What was the price of Nadu rice last week?", "user_id": "farmer-001"}'
+```
+
+`tools_called` is `["ask_market_agent"]` and `findings.market.data` holds the price, the week-start
+date, the market (`Dambulla (made-up)`) and the six recent weeks.
+
+### Step 16 · Persistent farmer memory
+
+Step 12 kept the farmer's field in an `InMemoryStore`, so a restart forgot everyone, and
+`save_requirements` could save a guess as a fact. Now facts are saved only when the farmer states them,
+they live in Postgres, they can be corrected, and they can be deleted.
+
+- `core/store.py`: `open_store(DATABASE_URL)` opens LangGraph's `AsyncPostgresStore` with a small
+  connection pool and creates its tables on first use. If Postgres is set but can't be reached, the app
+  refuses to start. With `DATABASE_URL` empty it uses an `InMemoryStore` and logs that facts won't
+  survive a restart. `main.py` opens it in the lifespan and closes it on shutdown.
+- `agents/orchestrator/memory.py`: facts live under `("farmers", user_id)`, key `facts`:
+  `field_id`, `variety`, `sowing_date`, `updated_at`. `normalise_variety` writes `bg300` and `BG-300` as
+  `Bg 300`. `parse_sowing_date` takes `YYYY-MM-DD`, or `MM-DD` as the most recent such date, and rejects
+  impossible or future dates. `merge_facts` lists every change; a new field clears the old field's
+  variety and sowing date unless they are given again.
+- `save_farmer_facts` (`agents/orchestrator/tools.py`) is the only tool that writes facts. Its
+  docstring says to call it only with facts the farmer stated, never a guess or a hedge.
+  `save_requirements` no longer writes to the store.
+- `remember_the_farm` is now an async `@dynamic_prompt`. It reads the facts before each model call
+  and tells the orchestrator they are the farmer's own statements, which take precedence over farm
+  records.
+- `service/chatting.py`: `/chat` returns `memory` (the facts after this turn) and `memory_changes`
+  (what this turn changed). Each conversation is indexed under `("farmers", user_id, "threads")`, and the
+  checkpointer key is `user_id:thread_id`, so one farmer can't continue another farmer's conversation by
+  sending its thread id. That is also why `user_id` allows only letters, digits, `-` and `_`.
+- `service/memory.py` and `api/memory.py`: `GET /memory/{user_id}` shows the facts.
+  `DELETE /memory/{user_id}` deletes the facts and every indexed conversation of that farmer, and is
+  safe to repeat. Both return 503 if the store is down.
+- If the store fails after startup, a chat turn still answers without saved facts and records the
+  guardrail event `memory_unavailable`.
+
+Conversations themselves stay in `InMemorySaver`, so a restart starts every conversation fresh; only the
+facts persist. That is also why the app still runs with one worker.
+
+```bash
+curl -X POST localhost:8000/chat -H "Content-Type: application/json" \
+  -d '{"message": "I grow BG 300 on my Minneriya field, sown on 10 October.", "user_id": "farmer-101"}'
+```
+
+Abridged; the wording and the exact tools called can vary:
+
+```json
+{
+  "tools_called": ["list_fields", "save_farmer_facts"],
+  "memory": {"field_id": "SL-PADDY-MINNERIYA", "variety": "Bg 300", "sowing_date": "2026-10-10", "updated_at": "..."},
+  "memory_changes": ["field_id: set to SL-PADDY-MINNERIYA", "variety: set to Bg 300", "sowing_date: set to 2026-10-10"],
+  "...": "..."
+}
+```
+
+```bash
+curl localhost:8000/memory/farmer-101
+curl -X DELETE localhost:8000/memory/farmer-101
+```
+
+`scripts/chat.py` does the same from the command line, and inside the compose stack:
+
+```bash
+uv run python scripts/chat.py --user farmer-101 "When is my top dressing due?"
+uv run python scripts/chat.py --user farmer-101 --show
+uv run python scripts/chat.py --user farmer-101 --forget
+docker compose exec backend python scripts/chat.py --user farmer-101 --show
+```
 
 ## Using it from the AgriVibe frontend
 
