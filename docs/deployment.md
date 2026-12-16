@@ -68,6 +68,10 @@ Set these up before you launch anything.
 - **OpenAI:** in the OpenAI dashboard, set a monthly budget on the project the key belongs to. A runaway
   loop then stops at the limit instead of at your card's limit. This matters more than usual here: port
   7860 has no login, so anyone who finds the URL can chat, and every chat turn spends OpenAI credit.
+- **App limits:** the backend estimates its own OpenAI spend and stops answering for the rest of the UTC
+  day once it reaches `DAILY_COST_LIMIT_USD` (default $10). Each `user_id` is also limited to
+  `MAX_CHATS_PER_HOUR` turns (default 60). Set both in the server's `.env`; see the backend README. This
+  is a second line of defence: it is an estimate, so keep the OpenAI project budget as well.
 - **AWS free plan:** new AWS accounts get free-plan credits, and the instance type used below,
   `m7i-flex.large`, is free-plan eligible. What the credits cover and for how long changes, so check the
   AWS free tier page when you sign up, and keep an eye on Billing and Cost Management → Free tier.

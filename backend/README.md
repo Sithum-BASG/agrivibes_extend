@@ -64,7 +64,7 @@ are required.
 |---|---|---|
 | `OPENAI_API_KEY` | required | Chat models, embeddings, moderation and the eval judge |
 | `PINECONE_API_KEY` | required | The vector index and the Pinecone reranker |
-| `CHAT_MODEL` | `openai:gpt-5.6-luna` | The model every agent uses |
+| `CHAT_MODEL` | `openai:gpt-6-luna` | The model every agent uses |
 | `EMBEDDING_MODEL`, `EMBEDDING_DIMENSION` | `text-embedding-3-small`, `1536` | Embeddings; the dimension must match the index |
 | `PINECONE_INDEX`, `PINECONE_CLOUD`, `PINECONE_REGION` | `fieldoracle`, `aws`, `us-east-1` | The index, created on first use if it does not exist |
 | `CHUNK_SIZE`, `CHUNK_OVERLAP` | `1000`, `150` | How uploaded PDFs are split |
@@ -82,7 +82,10 @@ are required.
 | `MODERATION`, `MODERATION_MODEL` | `true`, `omni-moderation-latest` | OpenAI input moderation |
 | `MAX_DOSE_KG_PER_HA` | `150` | A fertiliser dose above this per application is withheld |
 | `MAX_MODEL_CALLS`, `MAX_TOOL_CALLS` | `12`, `10` | Limits per chat turn |
-| `JUDGE_MODEL` | `openai:gpt-5.6-luna` | The model that grades golden items in `evals/` |
+| `DAILY_COST_LIMIT_USD` | `10` | Estimated OpenAI spend per UTC day; once reached, `/chat` answers with a polite refusal until the next day. `0` turns it off |
+| `INPUT_PRICE_PER_MILLION_USD`, `OUTPUT_PRICE_PER_MILLION_USD` | `0.50`, `2.00` | Token prices used for that estimate; kept above the chat model's list price so it errs high |
+| `MAX_CHATS_PER_HOUR` | `60` | Chat turns one `user_id` may start in a rolling hour. `0` turns it off |
+| `JUDGE_MODEL` | `openai:gpt-6-luna` | The model that grades golden items in `evals/` |
 
 Two variables are read outside `config.py`: `EVALS_NO_PINECONE=1` runs the evals without Pinecone, the
 same as `--no-pinecone`, and `SSM_PREFIX` makes `deploy/ssm_env.py` load secrets from AWS SSM before starting (an
@@ -714,6 +717,19 @@ uv run python scripts/chat.py --user farmer-101 --show
 uv run python scripts/chat.py --user farmer-101 --forget
 docker compose exec backend python scripts/chat.py --user farmer-101 --show
 ```
+
+### Step 17 · Spending limits
+
+The deployed frontend has no login, so `src/agrivibe/core/spending.py` puts two limits in front of
+`POST /chat`. A callback on every model call, the specialists' included, adds the call's estimated cost
+(its reported tokens at `INPUT_PRICE_PER_MILLION_USD` and `OUTPUT_PRICE_PER_MILLION_USD`) to the day's
+total. Once that reaches `DAILY_COST_LIMIT_USD`, `/chat` replies with a short refusal until midnight UTC,
+without calling the model. Separately, one `user_id` may start at most `MAX_CHATS_PER_HOUR` turns in a
+rolling hour. A refused turn returns HTTP 200 with the reason in `guardrails` (`daily_cost_limit` or
+`rate_limit`), so the frontend shows it like any other answer.
+
+The counts are kept in memory. That is enough for one backend worker; a restart resets the day's total.
+Embedding and moderation calls are not counted; they cost a small fraction of the chat calls.
 
 ## Using it from the AgriVibe frontend
 
