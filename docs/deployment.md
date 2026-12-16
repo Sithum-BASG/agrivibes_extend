@@ -14,7 +14,7 @@ except SSH from your own IP.
 | AWS | Permission to create EC2 instances, security groups, Elastic IPs and Budgets |
 | GitHub | Admin access to the repository, to add a deploy key |
 | OpenAI | An API key, in a project with a monthly spending limit |
-| Pinecone | An API key, and the index the knowledge documents go into (default name `fieldoracle`, AWS `us-east-1`) |
+| Pinecone | An API key. The backend creates the index (default name `fieldoracle`, serverless on AWS `us-east-1`) the first time it connects, if it does not exist yet |
 | Copernicus Data Space | An OAuth client (client ID and secret) for Sentinel-2 data |
 | Langfuse | A project with a public and a secret API key (optional, but needed for traces) |
 
@@ -26,10 +26,14 @@ repository's `.env` values.
 Set these up before you launch anything.
 
 - **OpenAI:** in the OpenAI dashboard, set a monthly budget on the project the key belongs to. A runaway
-  loop then stops at the limit instead of at your card's limit.
+  loop then stops at the limit instead of at your card's limit. This matters more than usual here: port
+  7860 has no login, so anyone who finds the URL can chat, and every chat turn spends OpenAI credit.
+- **AWS free plan:** new AWS accounts get free-plan credits, and the instance type used below,
+  `m7i-flex.large`, is free-plan eligible. What the credits cover and for how long changes, so check the
+  AWS free tier page when you sign up, and keep an eye on Billing and Cost Management → Free tier.
 - **AWS Budget:** Billing and Cost Management → Budgets → Create budget → monthly cost budget of **$15**
-  with an email alert. A t3.medium left running for a whole month costs more than this, so the alert is
-  also your reminder to tear down.
+  with an email alert. Once the credits run out, an instance left running for a whole month costs more
+  than this, so the alert is also your reminder to tear down.
 - **Elastic IP:** AWS charges for a public IPv4 address whether or not the instance is running. Release it
   when you tear down.
 - **Teardown:** when the deployment is no longer needed, follow [Teardown](#teardown). Stopping the
@@ -72,7 +76,7 @@ EC2 → Launch instance:
 |---|---|
 | Name | `agrivibe` |
 | AMI | Ubuntu Server 24.04 LTS (64-bit x86) |
-| Instance type | `t3.medium` (2 vCPU, 4 GB) |
+| Instance type | `m7i-flex.large` (2 vCPU, 8 GB) |
 | Key pair | `agrivibe-key` |
 | Security group | `agrivibe-sg` (select existing) |
 | Storage | 30 GB gp3 |
@@ -91,8 +95,8 @@ Connect from your computer:
 ssh -i ~/.ssh/agrivibe-key.pem ubuntu@<eip>
 ```
 
-Install Docker, the Compose plugin and Git, add a 2 GB swap file (the image builds and four Python services
-are tight on 4 GB), and make a deploy key for GitHub:
+Install Docker, the Compose plugin and Git, add a 2 GB swap file (a safety margin for the image builds,
+which run while four Python services may already be up), and make a deploy key for GitHub:
 
 ```bash
 sudo apt-get update && sudo apt-get install -y docker.io docker-compose-v2 git
@@ -231,8 +235,10 @@ docker compose exec backend python scripts/chat.py --user farmer-001 "What was t
 Expected output includes `tools: ask_market_agent`, `market: ok`, an answer with a price in LKR/kg, and a
 `trace:` link to Langfuse.
 
-Then open `http://<eip>:7860` in a browser and ask the same question. The frontend runs in `lesson2` mode
-and chats as `farmer-001`.
+Then open `http://<eip>:7860` in a browser and ask the same question. `compose.yaml` sets
+`AGRIVIBE_BACKEND_MODE: lesson2` for the frontend, which makes it send a fixed `user_id` with every chat
+(`farmer-001`, the default of `AGRIVIBE_LESSON2_USER_ID`). Every browser therefore chats as the same
+farmer.
 
 ### Langfuse
 
@@ -258,7 +264,9 @@ Expected: the connection **fails** or times out. Port 7860 should succeed with t
 ### Manual evaluation (optional)
 
 The manual scenarios in `backend/scripts/manual_scenarios.json` can be run against the deployed backend.
-The container's `/app` folder is read-only for the app user, so write the table to `/tmp` and copy it out:
+They call the real models, so they spend OpenAI credit, and they only read, save or delete the facts of their
+own scenario farmers (`farmer-101` to `farmer-104`, `farmer-201`, `farmer-301`, `farmer-302`), never the
+browser's `farmer-001`. The container's `/app` folder is read-only for the app user, so write the table to `/tmp` and copy it out:
 
 ```bash
 docker compose exec backend python scripts/manual_eval.py --out /tmp/manual_eval.md
