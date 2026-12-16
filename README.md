@@ -146,5 +146,5 @@ uv run python -m evals.gate
 
 ## Documentation
 
-See [docs/README.md](docs/README.md): architecture, the AWS EC2 deployment guide, the extension design
-note, the demo script and the evaluation results.
+See [docs/README.md](docs/README.md): architecture, the deployment guide, the extension design note and the
+evaluation results.
