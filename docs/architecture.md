@@ -1,13 +1,15 @@
 # AgriVibe architecture
 
-AgriVibe runs as five Docker Compose services on one EC2 instance. Only the Gradio frontend is published
-to the internet. Everything else talks over the private Compose network or calls out to cloud APIs.
+AgriVibe runs as five Docker Compose services on one virtual server. The deployment guide uses an EC2
+instance, and the live deployment runs on an Azure VM (see [deployment.md](deployment.md#where-it-is-deployed)).
+Only the Gradio frontend is published to the internet. Everything else talks over the private Compose
+network or calls out to cloud APIs.
 
 ```mermaid
 flowchart LR
     farmer(["Farmer<br/>web browser"])
 
-    subgraph ec2["EC2 instance"]
+    subgraph ec2["Virtual server (EC2 or Azure VM)"]
         subgraph public["Published port"]
             frontend["frontend<br/>Gradio :7860"]
         end
@@ -15,6 +17,7 @@ flowchart LR
         subgraph net["Compose network (private)"]
 
             subgraph backend["backend: FastAPI :8000"]
+                limits["Spending limits<br/>daily cap, hourly per farmer"]
                 orchestrator["Orchestrator"]
                 memory[("Central memory<br/>requirements, findings")]
                 weather["Weather Agent"]
@@ -39,7 +42,8 @@ flowchart LR
     end
 
     farmer -- "HTTP :7860 (public)" --> frontend
-    frontend -- "HTTP /chat, /feedback" --> orchestrator
+    frontend -- "HTTP /chat, /feedback" --> limits
+    limits --> orchestrator
 
     orchestrator --> weather
     orchestrator --> farmctx
@@ -73,7 +77,7 @@ flowchart LR
 | Cylinder | Stored data |
 | "Published port" box | The frontend, the only service with a `ports:` entry in `compose.yaml`. It also joins the Compose network to reach the backend. |
 | "Compose network (private)" box | Reachable only from other containers. These services have no published ports. |
-| `HTTP :7860 (public)` | The only port open to the internet (EC2 security group and the compose `ports:` entry) |
+| `HTTP :7860 (public)` | The only port open to the internet (EC2 security group or Azure NSG, and the compose `ports:` entry) |
 | Solid arrow | A call: HTTP, MCP over HTTP, SQL or an external API |
 | Dotted arrow | Data passed through the backend's central memory (the graph state of one chat turn) |
 
@@ -86,14 +90,19 @@ separate: they are stored in Postgres and survive restarts.
 A farmer opens `http://<elastic-ip>:7860` and asks "Should I sell my harvest now or wait two weeks? My
 field is Minneriya." Gradio posts the message to the backend's `POST /chat` at `http://backend:8000` on
 the Compose network. The backend runs the input guardrails, loads the farmer's saved facts from Postgres
-into the orchestrator's prompt, and starts the orchestrator. The orchestrator finds the Minneriya field
-with FieldSat's `list_fields`, saves the requirements to central memory, and then calls
-`ask_market_agent` and `ask_weather_agent` in the same step, so they run in parallel. The Market Agent
-calls `get_market_price` and `get_guaranteed_price` on market-mcp (weekly made-up prices for Nadu and
-Samba) and writes a `market` finding. The Weather Agent calls FieldSat, which reads Open-Meteo, and
-writes a `weather` finding. The orchestrator then calls `ask_advisory_agent` on its own. It reads both
-findings from central memory and writes the recommendation, which goes straight back to the farmer. The
-`/chat` response carries the answer, the tools called, the findings and the farmer's saved facts.
-Gradio shows the answer, and the whole turn, with each specialist nested under it, appears as one trace
-in Langfuse under the `production` environment. If market-mcp is down, the market finding is empty, a
-`tool_error` is recorded, and the answer says prices are unavailable instead of giving a number.
+into the orchestrator's prompt, and starts the orchestrator.
+
+The orchestrator finds the Minneriya field with FieldSat's `list_fields` and saves the requirements to
+central memory. It then calls `ask_market_agent` and `ask_weather_agent` in the same step, so the two
+run in parallel. The Market Agent calls `get_market_price` and `get_guaranteed_price` on market-mcp
+(weekly made-up prices for Nadu and Samba) and writes a `market` finding. The Weather Agent calls
+FieldSat, which reads Open-Meteo, and writes a `weather` finding.
+
+Next the orchestrator calls `ask_advisory_agent` on its own. The Advisory Agent reads both findings from
+central memory and writes the recommendation, which goes straight back to the farmer. The `/chat`
+response carries the answer, the tools called, the findings and the farmer's saved facts. Gradio shows
+the answer. In Langfuse the whole turn appears as one trace under the `production` environment, with
+each specialist nested under it.
+
+If market-mcp is down, the market finding is empty and a `tool_error` is recorded. The answer then says
+prices are unavailable instead of giving a number.

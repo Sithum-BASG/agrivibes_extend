@@ -7,8 +7,8 @@ We extended the AgriVibe baseline with two cases:
 - **Case 4, memory with manners.** Farmer facts (field, variety, sowing date) are saved in Postgres,
   survive a restart, can be corrected, and can be deleted with `DELETE /memory/{user_id}`.
 
-The system diagram is in [architecture.md](architecture.md). How we tested both cases is in
-[evaluation.md](evaluation.md).
+The system diagram is in [architecture.md](architecture.md), and [evaluation.md](evaluation.md)
+describes how we tested both cases.
 
 ## Case 1: the Market Agent
 
@@ -16,20 +16,20 @@ The system diagram is in [architecture.md](architecture.md). How we tested both 
 
 Farmers ask "Should I sell my rice now or wait?" and "What was Nadu selling for last week?". The
 baseline had four specialists (weather, farm context, knowledge, advisory) and none of them could see a
-price. The orchestrator either had to say it didn't know or, worse, guess.
+price. The orchestrator had to either admit it didn't know or, worse, guess.
 
 ### The design
 
-Prices come from a separate MCP server, `market-mcp`, in the same way field data comes from FieldSat.
-The backend never imports its code; it talks to it over MCP only.
+Prices come from a separate MCP server, `market-mcp`, just as field data comes from FieldSat. The
+backend never imports its code and talks to it only over MCP.
 
 - **Data.** Two small CSV files in `market-mcp/src/market_mcp/data/`: weekly average prices for Nadu
   and Samba over six weeks (`prices.csv`) and the government guaranteed price for the `2026/27 Maha`
   season (`guaranteed.csv`). Both start with the comment
   `# MADE-UP DATA for the AgriVibe assignment. Not real market prices.`, and every tool reply carries
   `"source": "made-up data"` and the market `Dambulla (made-up)`.
-- **Rolling weeks.** The CSV stores `weeks_ago` (0 to 5), not dates. The server turns that into real
-  Monday week-start dates from today's date, so "last week" always exists whenever the app runs.
+- **Rolling weeks.** The CSV stores `weeks_ago` (0 to 5), not dates. The server converts it to real
+  Monday week-start dates based on today, so "last week" exists whenever the app runs.
 - **Two tools.** `get_market_price(variety, week="this_week")` returns the price for one week plus all
   six weekly prices (for trend questions). `week` accepts `this_week`, `last_week`, `N_weeks_ago`,
   natural forms such as "2 weeks ago", or a date in the window. `get_guaranteed_price(variety)` returns
@@ -52,8 +52,8 @@ The backend never imports its code; it talks to it over MCP only.
   reaches it without new wiring. Its prompt gains one rule: weigh this week's price against the recent
   trend and the guaranteed price, say whether rain affects harvesting or drying, and if both Nadu and
   Samba were priced, advise per type instead of guessing which type the farmer grows.
-- **Optional server.** FieldSat is still required at startup. The market server is not: if it is down,
-  the backend starts anyway and price questions say prices are unavailable.
+- **Optional server.** FieldSat is still required at startup, but the market server is not. If it is
+  down, the backend starts anyway and price questions get a reply saying prices are unavailable.
 
 ### Where it plugs in
 
@@ -97,16 +97,16 @@ A sell-or-wait turn:
   A server that can't be reached gives the fixed summary "Market price information is unavailable right
   now (...)" and records `tool_error`. Both end with empty `data`, which the frontend shows as
   "No data from Market".
-- **Lazy retry costs a little time when the server is down.** Every price question tries to connect
-  again. `MARKET_CONNECT_TIMEOUT_S` (default 5 s) caps how long one attempt can take, so a hung server
+- **Lazy retry costs a little time when the server is down.** Each price question makes a fresh
+  connection attempt. `MARKET_CONNECT_TIMEOUT_S` (default 5 s) caps how long one attempt can take, so a hung server
   can't stall the turn.
 - **Market types, not cultivars.** The market prices Nadu and Samba, while farmers name cultivars such as
   Bg 300. Nothing in our documents maps one to the other, so we don't invent a mapping: when the
   farmer doesn't say which type, both are priced and the advice is given per type.
 - **The "made-up" label confused the orchestrator.** In evaluation, the orchestrator sometimes refused to
-  repeat prices because the tool said they were made-up data, treating that as "unverified". We added
-  one prompt line saying the label marks a demo data set and is not a reason to withhold the price, and
-  that the answer should give the price and say it is made up.
+  repeat prices because the tool said they were made-up data, which it read as "unverified". We added
+  one prompt line: the label marks a demo data set, it is not a reason to withhold the price, and the
+  answer should give the price and say it is made up.
 
 ### Known limitation
 
@@ -119,14 +119,14 @@ source). The agent and the routing would stay the same; only the server behind `
 ### The problem
 
 In the baseline, the farmer's field was kept in LangGraph's `InMemoryStore`, so every restart forgot
-every farmer. There was no way to correct what was saved or delete it. And the only writer was
-`save_requirements`, which could save the orchestrator's working guess about the field as if the farmer
+every farmer. Saved facts could not be corrected or deleted. The only writer was
+`save_requirements`, and it could save the orchestrator's working guess about the field as if the farmer
 had said it.
 
 ### The design
 
 - **Storage.** Facts live in Postgres through LangGraph's `AsyncPostgresStore`, which has the same
-  `BaseStore` interface the code already used, so most of the code didn't change. `open_store` in
+  `BaseStore` interface the code already used, so little of the code had to change. `open_store` in
   `backend/src/agrivibe/core/store.py` opens it with a small connection pool (so it recovers after a
   Postgres restart) and creates its tables on first use. With `DATABASE_URL` empty it falls back to
   `InMemoryStore` and logs that facts won't survive a restart; tests and evals use that.
@@ -196,8 +196,8 @@ question about Bg 300 sown on 10 October, then applies the cited rule to that da
 
 ### Trade-offs
 
-- **The model still decides when to call `save_farmer_facts`.** We can't prove it never saves a guess;
-  we can make the tool the only writer, word its docstring and the prompt carefully, reject bad dates in
+- **The model still decides when to call `save_farmer_facts`.** We can't prove it never saves a guess.
+  What we can do is make the tool the only writer, word its docstring and the prompt carefully, reject bad dates in
   code, and test the hedged case with a golden item. A turn where the model doesn't call the tool saves
   nothing.
 - **Postgres is required when configured.** If `DATABASE_URL` is set and Postgres is down at startup,
