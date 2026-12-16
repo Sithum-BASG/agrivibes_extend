@@ -32,6 +32,7 @@ How the AWS steps in this guide map to Azure:
 | [Deploy key](#deploy-key) and [Clone](#clone) | No deploy key. The code is copied from a local checkout over SSH (below) |
 | [Update](#update) with `git pull` | Copy the code again the same way, then `docker compose up -d --build` |
 | [Teardown](#teardown) | Delete the resource group, which removes the VM, disk, NSG and public IP together |
+| [AWS Budget](#cost-control) | Cost Management → Budgets → Add, scoped to the subscription: monthly budget of **$15** with an email alert at 80% and 100% |
 
 Copying the code from a checkout on your computer (run it in a bash shell, such as Git Bash on Windows):
 
@@ -43,6 +44,16 @@ git -c core.autocrlf=false archive origin/main \
 
 The files must have Linux line endings (LF). `core.autocrlf=false` stops Git on Windows from converting
 them to CRLF on the way out, which can break scripts and Dockerfile commands on the server.
+
+For the live deployment:
+
+- **OpenAI key:** the key was issued by our institute, so its spending limit is set on the institute's
+  OpenAI project, not by us. The institute also controls which models the key may call; see
+  [evaluation.md](evaluation.md#model-used) for how that affected the deployed model.
+- **Azure credit:** the subscription runs on the free account's $200 credit, valid for 30 days. A budget
+  alert on the subscription warns before the credit is used up.
+- **Teardown:** after the assessment, delete the `agrivibe-rg` resource group. This removes the VM, disk,
+  NSG and public IP together and stops all charges.
 
 If your home IP changes, SSH stops working: in the NSG, edit the SSH inbound rule and select
 **My IP address** as the source again.
