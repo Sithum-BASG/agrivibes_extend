@@ -7,7 +7,7 @@ into one recommendation. Facts the farmer states about their farm are saved in P
 
 ## Demo
 
-A 5 to 8 minute walkthrough of the deployed system: both extension cases, the market server failing and
+A walkthrough of the deployed system: both extension cases, the market server failing and
 recovering, and a Langfuse trace. [Watch the demo video](https://drive.google.com/file/d/1NnK-dKIcUZueyLbbibFRq54BfNU5LRfM/view?usp=sharing)
 (Google Drive).
 
