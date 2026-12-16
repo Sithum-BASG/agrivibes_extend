@@ -24,11 +24,12 @@ up before it was checked. They are described under
 ### Model used
 
 All eval runs and the manual evaluation above used `gpt-5.6-luna`, the default `CHAT_MODEL` and
-`JUDGE_MODEL`. Later on 16 Dec 2026 the OpenAI key we were given was limited to `gpt-4o` and `gpt-4o-mini`,
-so the live deployment now runs with `CHAT_MODEL=openai:gpt-4o` set in the server's `.env`. No code
-changed. A smoke check on the live app after the switch (last week's Nadu price, the Samba guaranteed
-price, sell-or-wait for Minneriya, saving three farm facts, the subsidy deadline) gave correct answers with
-the expected agents. The scored results in this report were not re-run on `gpt-4o`.
+`JUDGE_MODEL`. On 16 Dec 2026 the OpenAI project behind the key we were given changed its allowed models
+more than once, and `gpt-5.6-luna` is no longer available to it. The live deployment now runs with
+`CHAT_MODEL=openai:gpt-6-luna` and `JUDGE_MODEL=openai:gpt-6-luna` set in the server's `.env`. No code
+changed. A smoke check on the live app after the switch (last week's Nadu price, sell-or-wait for
+Minneriya, the subsidy deadline) gave correct answers with the expected agents. The scored results in this
+report were not re-run on `gpt-6-luna`.
 
 ## Automated tests
 
