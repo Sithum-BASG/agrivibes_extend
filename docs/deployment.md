@@ -50,8 +50,9 @@ For the live deployment:
 - **OpenAI key:** the key was issued by our institute, so its spending limit is set on the institute's
   OpenAI project, not by us. The institute also controls which models the key may call; see
   [evaluation.md](evaluation.md#model-used) for how that affected the deployed model.
-- **Azure credit:** the subscription runs on the free account's $200 credit, valid for 30 days. A budget
-  alert on the subscription warns before the credit is used up.
+- **Azure credit:** the subscription runs on the free account's $200 credit, valid for 30 days. The budget
+  `agrivibe-monthly` (US$100 a month on the subscription, email alerts at 80% and 100%) warns before the
+  credit is used up; the VM costs about $3 a day.
 - **Teardown:** after the assessment, delete the `agrivibe-rg` resource group. This removes the VM, disk,
   NSG and public IP together and stops all charges.
 
