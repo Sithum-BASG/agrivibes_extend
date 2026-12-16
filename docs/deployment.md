@@ -7,6 +7,46 @@ AWS account to a working URL.
 The result: the Gradio app at `http://<elastic-ip>:7860`, and nothing else reachable from the internet
 except SSH from your own IP.
 
+## Where it is deployed
+
+The live deployment runs on an **Azure VM**, not EC2. We could not activate the AWS account in time: the
+sign-up verification never completed. The stack, the Compose file and every step from
+[Secrets](#secrets) onwards are the same; only the cloud console steps differ.
+
+| Setting | Value |
+|---|---|
+| URL | http://48.198.73.164:7860 |
+| Region | Southeast Asia |
+| Size | `Standard_D2s_v5` (2 vCPU, 8 GB) |
+| Image | Ubuntu Server 24.04 LTS |
+| Network security group | Inbound 7860 from anywhere; 22 from the operator's IP only. Nothing else, so the backend (8000) is not reachable from outside |
+
+How the AWS steps in this guide map to Azure:
+
+| AWS step in this guide | Azure equivalent |
+|---|---|
+| [Key pair](#key-pair) | An SSH key pair created at VM creation (Authentication type: SSH public key). Download the `.pem` when offered |
+| [Security group](#security-group) | A network security group (NSG) on the VM's network interface, with the same two inbound rules |
+| [Elastic IP](#elastic-ip) | A public IP address resource with assignment set to **Static** |
+| User `ubuntu` (`ssh ... ubuntu@<eip>`, `usermod -aG docker ubuntu`) | `azureuser` |
+| [Deploy key](#deploy-key) and [Clone](#clone) | No deploy key. The code is copied from a local checkout over SSH (below) |
+| [Update](#update) with `git pull` | Copy the code again the same way, then `docker compose up -d --build` |
+| [Teardown](#teardown) | Delete the resource group, which removes the VM, disk, NSG and public IP together |
+
+Copying the code from a checkout on your computer (run it in a bash shell, such as Git Bash on Windows):
+
+```bash
+git fetch origin
+git -c core.autocrlf=false archive origin/main \
+  | ssh -i ~/.ssh/agrivibe_key.pem azureuser@48.198.73.164 "mkdir -p ~/agrivibes_extend && tar -x -C ~/agrivibes_extend"
+```
+
+The files must have Linux line endings (LF). `core.autocrlf=false` stops Git on Windows from converting
+them to CRLF on the way out, which can break scripts and Dockerfile commands on the server.
+
+If your home IP changes, SSH stops working: in the NSG, edit the SSH inbound rule and select
+**My IP address** as the source again.
+
 ## Prerequisites and accounts
 
 | Account | What you need from it |
