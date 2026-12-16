@@ -13,6 +13,7 @@ from agrivibe.agents.orchestrator.memory import (
     threads_namespace,
 )
 from agrivibe.core.guardrails import record, start_recording
+from agrivibe.core.spending import SpendingLimits, SpendTracker
 from agrivibe.core.tracing import Observability, run_config
 from agrivibe.models.chat import ChatResponse
 from agrivibe.service.answering import current_turn
@@ -43,6 +44,7 @@ class ChatService:
         observability: Observability | None = None,
         tags: list[str] | None = None,
         store: BaseStore | None = None,
+        limits: SpendingLimits | None = None,
     ):
         """Initializes the service.
 
@@ -53,12 +55,14 @@ class ChatService:
             tags: Tags for every trace, for example ["guardrails:on"].
             store: The farmers' long-term memory, the same one the orchestrator uses. Read for the
                 saved facts after each turn, and written with the farmer's list of conversations.
+            limits: The daily spending cap and per-farmer rate limit, or None for no limits.
         """
         self.orchestrator = orchestrator
         self.tracer = tracer
         self.observability = observability
         self.tags = tags or []
         self.store = store
+        self.limits = limits
 
     async def chat(self, message: str, user_id: str, thread_id: str | None = None) -> ChatResponse:
         """Sends one message to the orchestrator and returns its reply.
@@ -74,16 +78,32 @@ class ChatService:
             findings, and the farmer's saved facts with what this turn changed in them.
         """
         thread_id = thread_id or str(uuid4())
+        if self.limits is not None and (refusal := self.limits.refusal(user_id)) is not None:
+            guardrail, answer = refusal
+            logger.warning("Chat refused for %s: %s", user_id, guardrail)
+            return ChatResponse(
+                message=message,
+                user_id=user_id,
+                thread_id=thread_id,
+                answer=answer,
+                tools_called=[],
+                requirements=None,
+                findings={},
+                guardrails=[guardrail],
+            )
         trace_id, tracer = None, self.tracer
         if self.observability is not None:
             trace_id, tracer = self.observability.new_trace()
         events = start_recording()  # guardrails and tool errors append here during the run
+        config = run_config(
+            "chat", checkpoint_thread_id(user_id, thread_id), tracer, user_id, self.tags, session_id=thread_id
+        )
+        if self.limits is not None:
+            config["callbacks"] = [*config.get("callbacks", []), SpendTracker(self.limits)]
         result = await self.orchestrator.ainvoke(
             # The empty findings and changes clear the last turn's (see merge_findings and merge_changes).
             {"messages": [{"role": "user", "content": message}], "findings": {}, "memory_changes": []},
-            run_config(
-                "chat", checkpoint_thread_id(user_id, thread_id), tracer, user_id, self.tags, session_id=thread_id
-            ),
+            config,
             context=FarmerContext(user_id=user_id),
         )
         memory = await load_facts(self.store, user_id)

@@ -16,7 +16,7 @@ class Settings(BaseSettings):
     openai_api_key: SecretStr
     pinecone_api_key: SecretStr
 
-    chat_model: str = "openai:gpt-5.6-luna"
+    chat_model: str = "openai:gpt-6-luna"
     embedding_model: str = "text-embedding-3-small"
     embedding_dimension: int = 1536
 
@@ -67,5 +67,12 @@ class Settings(BaseSettings):
     max_model_calls: int = 12
     max_tool_calls: int = 10
 
+    # Spending limits for POST /chat (core/spending.py). The cost is estimated from the tokens each model
+    # call reports, at these prices; set them to the chat model's list prices. 0 turns a limit off.
+    daily_cost_limit_usd: float = 10.0
+    input_price_per_million_usd: float = 0.50
+    output_price_per_million_usd: float = 2.00
+    max_chats_per_hour: int = 60
+
     # Lesson 3: the LLM-as-judge used by evals/ and post-deployment evaluation. Pin it; change it on purpose.
-    judge_model: str = "openai:gpt-5.6-luna"
+    judge_model: str = "openai:gpt-6-luna"

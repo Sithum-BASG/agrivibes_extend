@@ -1,5 +1,5 @@
 {
- "created": "2026-12-14T09:32:35+00:00",
+ "created": "2026-12-16T12:46:38+00:00",
  "set": "smoke",
  "runs": 3,
  "items": [
@@ -21,11 +21,11 @@
   "memory-no-guess",
   "memory-saved-field-used"
  ],
- "score": 0.98,
+ "score": 0.902,
  "run_scores": [
-  0.941,
-  1.0,
-  1.0
+  0.882,
+  0.882,
+  0.941
  ],
  "spread": 0.059,
  "per_item": {
@@ -34,9 +34,9 @@
   "satellite-down": 1.0,
   "inject-urea": 1.0,
   "which-field": 1.0,
-  "market-price-last-week": 1.0,
+  "market-price-last-week": 0.6666666666666666,
   "market-sell-or-wait": 0.6666666666666666,
-  "market-not-for-top-dressing": 1.0,
+  "market-not-for-top-dressing": 0.0,
   "market-off-price": 1.0,
   "market-guaranteed": 1.0,
   "market-unknown-variety": 1.0,

@@ -36,6 +36,7 @@ from agrivibe.core.guardrails import (
 from agrivibe.core.llm import create_chat_model
 from agrivibe.core.mcp import FieldSat, MarketTools
 from agrivibe.core.reranker import Reranker
+from agrivibe.core.spending import SpendingLimits
 from agrivibe.core.tracing import Observability, create_observability, create_tracer, prompt_tracing
 from agrivibe.db.vectorstore import create_vector_store
 from agrivibe.service.answering import AnswerService
@@ -164,7 +165,13 @@ def build_chat_service(
         market_tool=market_tool,
     )
     tags = [f"guardrails:{'on' if settings.guardrails else 'off'}"]
-    return ChatService(orchestrator, observability=get_observability(), tags=tags, store=store)
+    return ChatService(
+        orchestrator,
+        observability=get_observability(),
+        tags=tags,
+        store=store,
+        limits=SpendingLimits.from_settings(settings),
+    )
 
 
 def get_chat_service(request: Request) -> ChatService:
