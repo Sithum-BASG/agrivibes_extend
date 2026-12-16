@@ -62,7 +62,8 @@ with gr.Blocks(title="AgriVibe", fill_height=True) as demo:
         )
         delete = gr.Button("Delete conversation", variant="stop", size="sm", visible=settings.BACKEND_MODE != "lesson2")
         gr.Markdown(
-            "Lesson 2: chat history stays in this page until you reload. Backend memory is lost on task replacement.",
+            "Chat history stays in this page until you reload. Facts you tell AgriVibe about your farm are saved "
+            "and reused in later chats.",
             visible=settings.BACKEND_MODE == "lesson2",
         )
         gr.Markdown(page.farmer(settings.FARMER_NAME, settings.FARMER_ID), elem_classes="app-farmer")
