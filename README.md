@@ -49,6 +49,10 @@ The root `.env` (copied from `.env.example`) is what Compose uses. Each service 
 | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` | empty | backend | Tracing is off unless both are set |
 | `LANGFUSE_BASE_URL` | `https://cloud.langfuse.com` | backend | Your Langfuse region |
 | `LANGFUSE_ENVIRONMENT` | `development` | backend | Compose sets `production` |
+| `CHAT_MODEL`, `JUDGE_MODEL` | `openai:gpt-6-luna` | backend | The agents' model and the eval judge |
+| `DAILY_COST_LIMIT_USD` | `10` | backend | Estimated OpenAI spend per UTC day; `/chat` politely refuses once it is reached. `0` turns it off |
+| `MAX_CHATS_PER_HOUR` | `60` | backend | Chat turns one `user_id` may start per rolling hour. `0` turns it off |
+| `INPUT_PRICE_PER_MILLION_USD`, `OUTPUT_PRICE_PER_MILLION_USD` | `0.50`, `2.00` | backend | Token prices for the spend estimate |
 | `MODERATION` | `true` | backend | `false` skips OpenAI input moderation |
 | `FRONTEND_PORT` | `7860` | compose | Host port for the frontend |
 | `AGRIVIBE_API` | `http://127.0.0.1:8000` | frontend | Compose sets `http://backend:8000` |

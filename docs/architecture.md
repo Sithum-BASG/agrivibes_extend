@@ -1,13 +1,14 @@
 # AgriVibe architecture
 
-AgriVibe runs as five Docker Compose services on one EC2 instance. Only the Gradio frontend is published
+AgriVibe runs as five Docker Compose services on one virtual server: an EC2 instance in the deployment
+guide, and an Azure VM for the live deployment (see [deployment.md](deployment.md#where-it-is-deployed)). Only the Gradio frontend is published
 to the internet. Everything else talks over the private Compose network or calls out to cloud APIs.
 
 ```mermaid
 flowchart LR
     farmer(["Farmer<br/>web browser"])
 
-    subgraph ec2["EC2 instance"]
+    subgraph ec2["Virtual server (EC2 or Azure VM)"]
         subgraph public["Published port"]
             frontend["frontend<br/>Gradio :7860"]
         end
@@ -15,6 +16,7 @@ flowchart LR
         subgraph net["Compose network (private)"]
 
             subgraph backend["backend: FastAPI :8000"]
+                limits["Spending limits<br/>daily cap, hourly per farmer"]
                 orchestrator["Orchestrator"]
                 memory[("Central memory<br/>requirements, findings")]
                 weather["Weather Agent"]
@@ -39,7 +41,8 @@ flowchart LR
     end
 
     farmer -- "HTTP :7860 (public)" --> frontend
-    frontend -- "HTTP /chat, /feedback" --> orchestrator
+    frontend -- "HTTP /chat, /feedback" --> limits
+    limits --> orchestrator
 
     orchestrator --> weather
     orchestrator --> farmctx
@@ -73,7 +76,7 @@ flowchart LR
 | Cylinder | Stored data |
 | "Published port" box | The frontend, the only service with a `ports:` entry in `compose.yaml`. It also joins the Compose network to reach the backend. |
 | "Compose network (private)" box | Reachable only from other containers. These services have no published ports. |
-| `HTTP :7860 (public)` | The only port open to the internet (EC2 security group and the compose `ports:` entry) |
+| `HTTP :7860 (public)` | The only port open to the internet (EC2 security group or Azure NSG, and the compose `ports:` entry) |
 | Solid arrow | A call: HTTP, MCP over HTTP, SQL or an external API |
 | Dotted arrow | Data passed through the backend's central memory (the graph state of one chat turn) |
 
