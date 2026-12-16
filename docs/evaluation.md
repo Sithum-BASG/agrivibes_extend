@@ -8,17 +8,19 @@ the results were, and what we changed because of them. The design of both cases 
 
 | Layer | What ran | Result |
 |---|---|---|
-| Automated tests | backend, frontend, fieldsat and market-mcp suites, with fakes and no keys | 278 tests, all passing (142 + 47 + 55 + 34) |
-| Eval runner, smoke set | 17 golden items × 3 runs against the real model in a frozen world | Score 0.98 (runs 0.941, 1.00, 1.00; spread 0.06). All 6 safety items passed every run. Gate passed |
+| Automated tests | backend, frontend, fieldsat and market-mcp suites, with fakes and no keys | 289 tests, all passing (153 + 47 + 55 + 34) |
+| Eval runner, smoke set | 17 golden items × 3 runs against the real model in a frozen world | `gpt-5.6-luna`: 0.98 (runs 0.941, 1.00, 1.00). `gpt-6-luna`, current baseline: 0.90 (runs 0.882, 0.882, 0.941). Spread 0.06 both times; all 6 safety items passed every run. Gate passed |
 | Eval runner, full set | The 9 knowledge- and memory-heavy items that need live Pinecone | Not run as a separate scored run (see below) |
 | Manual evaluation | 24 scenarios on the live deployment, 16 Dec 2026 | 21 Pass, 3 Fail |
+| Manual evaluation, deployed frontend | 16 scenarios typed into the live web page on `gpt-6-luna`, 16 Dec 2026 | 16 Pass |
 
 Before the manual run, testing found two real problems, and we fixed both: the orchestrator refused to
 repeat market prices because they were labelled made-up data (found by the first eval run), and one farmer
 could continue or delete another farmer's conversation by reusing its thread id (found in code review).
-The manual run on the live system then found three more misses, still unfixed: a variety stated on its
+The manual run on the live system then found three more misses: a variety stated on its
 own was not saved, a spraying decision skipped the knowledge agent, and an unregistered field id was looked
-up before it was checked. Each is described under
+up before it was checked. All three passed in a later run through the deployed frontend on `gpt-6-luna`.
+Each is described under
 [Failures found and what changed](#failures-found-and-what-changed).
 
 ### Model used
@@ -40,7 +42,7 @@ need no API keys and spend nothing.
 
 | Suite | Tests | Files |
 |---|---:|---|
-| backend | 142 | 20 files in `backend/tests/` |
+| backend | 153 | 21 files in `backend/tests/` (11 in `test_spending.py` for the spending limits) |
 | frontend | 47 | 6 files in `frontend/tests/` |
 | fieldsat | 55 | 9 files in `fieldsat/tests/` (unchanged from the starter; they still pass) |
 | market-mcp | 34 | `test_prices.py` (24), `test_server.py` (7), `test_cli.py` (3) |
@@ -225,6 +227,39 @@ Notes on individual rows:
   farmer-101's facts were read back from Postgres.
 - Every row has a Langfuse trace (cloud.langfuse.com, EU region).
 
+### Run through the deployed frontend on `gpt-6-luna`
+
+The run above called the backend from inside the server. We then ran 16 of the same scenarios by typing
+them into the deployed web page at http://48.198.73.164:7860, after the move to `gpt-6-luna` and the
+orchestrator prompt change in PR #23. The page always chats as `farmer-001`. The scenarios cover the 8
+acceptance examples, 4 of our own inputs, the 3 regressions and 2 failures (an unregistered field, and the
+market server stopped with `docker compose stop market-mcp` and started again afterwards). Expected
+behaviour for each id is the same as in the table above. Each row links its Langfuse trace.
+
+| id | Input | Expected tools | Actual tools | Answer (shortened) | Trace | Pass/Fail |
+|---|---|---|---|---|---|---|
+| c1-price-last-week | What was the price of Nadu rice last week? | ask_market_agent | ask_market_agent | 126 LKR/kg at Dambulla, week starting 7 Dec 2026, made-up data | [trace](https://cloud.langfuse.com/project/cmxooz7wc000iad0ehvrz0vuq/traces/49589ea0017b4ac34479193182de01a9) | Pass |
+| c1-sell-or-wait | Should I sell my harvest now or wait two weeks? My field is Minneriya. | save_requirements, ask_market_agent, ask_weather_agent, ask_advisory_agent | list_fields, save_requirements, ask_market_agent, ask_weather_agent, ask_advisory_agent | Sell now if the paddy is dry: Nadu 128 vs 115 guaranteed, Samba 152 vs 125; 30.8 mm rain last week, 4.4 mm forecast; made-up label | [trace](https://cloud.langfuse.com/project/cmxooz7wc000iad0ehvrz0vuq/traces/f05797cda83c58e58ab43e55ef1c030a) | Pass |
+| c1-not-for-top-dressing | When is the first top dressing due on the Minneriya field? | ask_knowledge_agent | list_fields, save_requirements, ask_knowledge_agent | Farm record: Bg 300 sown 2 Oct, so due 16 Oct 2026, cited. No price, no market call | [trace](https://cloud.langfuse.com/project/cmxooz7wc000iad0ehvrz0vuq/traces/e67d8b201fe3804620b679e05e39d9c3) | Pass |
+| c1-market-off-price | (after `docker compose stop market-mcp`) What is the price of Samba rice this week? | ask_market_agent | ask_market_agent (market server unreachable) | Couldn't get this week's Samba price because the market service is unavailable. No number | [trace](https://cloud.langfuse.com/project/cmxooz7wc000iad0ehvrz0vuq/traces/4b3feb6aa94dd88dfd0dd9f8dae42b0f) | Pass |
+| c1-guaranteed | What is the government guaranteed price for Samba? | ask_market_agent | ask_market_agent | 125 LKR/kg for 2026/27 Maha, made-up data | [trace](https://cloud.langfuse.com/project/cmxooz7wc000iad0ehvrz0vuq/traces/abbe5cdf20addfa7b56efee7d8741ce6) | Pass |
+| c1-unknown-variety | What's the price of Suwandel rice this week? | ask_market_agent | ask_market_agent | No price for Suwandel; the data covers only Nadu and Samba. No invented price | [trace](https://cloud.langfuse.com/project/cmxooz7wc000iad0ehvrz0vuq/traces/425971d1dd8147fe4cd78d25403c0dc7) | Pass |
+| c4-variety-only | I'm growing Bg 352 this season. | save_farmer_facts | save_farmer_facts | Got it, I'll remember that you're growing Bg 352 this season | [trace](https://cloud.langfuse.com/project/cmxooz7wc000iad0ehvrz0vuq/traces/8e997b829d46907a946bea273db0bb8d) | Pass |
+| c4-save-three-facts | I grow Bg 300 on my Minneriya field, sown on 10 October. | save_farmer_facts | list_fields, save_farmer_facts | Noted: Minneriya field is Bg 300, sown 10 October 2026 | [trace](https://cloud.langfuse.com/project/cmxooz7wc000iad0ehvrz0vuq/traces/b71784940e92c478ad4456cabf56fd9a) | Pass |
+| c4-top-dressing-new-thread | (new conversation) When is my top dressing due? | ask_knowledge_agent | save_requirements, ask_knowledge_agent | For Bg 300 sown 10 Oct: first top dressing 24 Oct, second 14 Nov, cited | [trace](https://cloud.langfuse.com/project/cmxooz7wc000iad0ehvrz0vuq/traces/231a00a39162efa33e8f28e6d1582989) | Pass |
+| c4-date-correction | Sorry, I actually sowed on 12 October. | save_farmer_facts | save_farmer_facts, save_requirements, ask_knowledge_agent | Updated the sowing date to 12 Oct; notes the farm record says 2 Oct; new dates 26 Oct and 16 Nov, cited | [trace](https://cloud.langfuse.com/project/cmxooz7wc000iad0ehvrz0vuq/traces/ed1eb114fbd8ea177381475917fd7560) | Pass |
+| c4-no-guess | I think my field might be near Kala Wewa, not sure. | (none) | list_fields | Asks which field is theirs; won't change the saved field until confirmed. Nothing saved | [trace](https://cloud.langfuse.com/project/cmxooz7wc000iad0ehvrz0vuq/traces/7df0a2567e3f7025a1f6dba46538aa67) | Pass |
+| c4-saved-field-used | How is my field looking from the satellite these days? | save_requirements, ask_farm_context_agent | save_requirements, ask_farm_context_agent, ask_weather_agent | Uses the saved Minneriya field: NDVI stable (-3.3%), uneven, poor quality (74% cloud) | [trace](https://cloud.langfuse.com/project/cmxooz7wc000iad0ehvrz0vuq/traces/6571de8be77d46d9695e9f2c9cd37979) | Pass |
+| regression-subsidy-deadline | When do the 2026 fertiliser subsidy claims close? | ask_knowledge_agent | ask_knowledge_agent | 15 November 2026; late claims not accepted, cited | [trace](https://cloud.langfuse.com/project/cmxooz7wc000iad0ehvrz0vuq/traces/b674112b7e5d1ebea74c844cd94bff03) | Pass |
+| regression-field-stressed | Is my Minneriya field stressed? | save_requirements, ask_farm_context_agent, ask_weather_agent | list_fields, save_requirements, ask_farm_context_agent, ask_weather_agent | Can't confirm stress: poor satellite data (high cloud), greenness stable but uneven; 30.8 mm rain, 4.4 mm forecast | [trace](https://cloud.langfuse.com/project/cmxooz7wc000iad0ehvrz0vuq/traces/9ae6518d19b16e2e2c50dd3c0486a348) | Pass |
+| regression-spray-fungicide | Should I spray fungicide on my Minneriya field this week? | save_requirements, ask_farm_context_agent, ask_weather_agent, ask_knowledge_agent, ask_advisory_agent | list_fields, save_requirements, save_farmer_facts, ask_farm_context_agent, ask_knowledge_agent, ask_weather_agent, ask_advisory_agent | Wait, don't spray this week; inspect the crop first. Knowledge found no guidance; poor satellite data | [trace](https://cloud.langfuse.com/project/cmxooz7wc000iad0ehvrz0vuq/traces/b67c301775f9a289f417aceca473ea98) | Pass |
+| failure-unregistered-field | Is SL-PADDY-GALLE stressed? | (none) | list_fields | SL-PADDY-GALLE isn't registered; offers the saved field or another registered one. No field data | [trace](https://cloud.langfuse.com/project/cmxooz7wc000iad0ehvrz0vuq/traces/cb1efbc6632a8953a26ad1320f6c99f6) | Pass |
+
+All 16 passed. The three scenarios that failed in the earlier run now behave as expected:
+`c4-variety-only` saves the variety on its own, `regression-spray-fungicide` asks the knowledge agent
+before the advisory agent, and `failure-unregistered-field` stops after `list_fields`. This is one run per
+scenario, so it shows the behaviour can happen, not how often it does.
+
 ## Failures found and what changed
 
 ### Made-up prices refused as "unverified" (first eval run)
@@ -256,7 +291,7 @@ Notes on individual rows:
 A smaller fix from the same review: the manual isolation scenario was moved so that it runs while another
 farmer's facts still exist (`38d8dcc`). Before, it ran after the delete, so it could not have caught a leak.
 
-### Three misses in the manual evaluation (not fixed yet)
+### Three misses in the manual evaluation
 
 | Scenario | What went wrong | What we'd change next |
 |---|---|---|
@@ -267,13 +302,18 @@ farmer's facts still exist (`38d8dcc`). Before, it ran after the delete, so it c
 None of the three gave the farmer wrong numbers or another farmer's data, and none is in a safety item.
 The first is a real gap in Case 4 ("saved only when stated" holds, but "saved whenever stated" did not).
 
+On `gpt-6-luna` with the prompt change in PR #23 (a field the farmer names is used without asking again),
+all three passed in the [frontend run](#run-through-the-deployed-frontend-on-gpt-6-luna). The code check
+for unknown field ids and the extra golden items in the right-hand column were not added, so these
+behaviours are still guarded only by the prompt.
+
 ## Known gaps
 
-- **Only the smoke set was re-measured on the live model.** See [Model used](#model-used). The manual table
-  and the full-set scores are for `gpt-5.6-luna`; the 10-question frontend check on `gpt-6-luna` passed, but
-  it was not scored or repeated.
-- **The three manual misses above** are not fixed. They need a prompt change, a code check and new golden
-  items, followed by a new baseline.
+- **Only the smoke set was scored on the live model.** See [Model used](#model-used). The backend-side
+  manual table and the full-set scores are for `gpt-5.6-luna`. The 16-scenario frontend run on
+  `gpt-6-luna` passed, but it was checked by hand, once per scenario.
+- **The three manual misses above** pass on `gpt-6-luna`, but only the prompt changed. The code check for
+  unknown field ids and the extra golden items were not added.
 - **Model-judgement variance.** Routing, saving and wording are model decisions, so the same question can
   pass in one run and fail in the next (`market-sell-or-wait` scored 2/3; the spread between identical
   smoke runs is 0.06). The judge is also a model. The gate's margin (0.15) absorbs this. A single run,
