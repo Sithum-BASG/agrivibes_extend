@@ -21,6 +21,16 @@ own was not saved, a spraying decision skipped the knowledge agent, and an unreg
 up before it was checked. They are described under
 [Failures found and what changed](#failures-found-and-what-changed).
 
+### Model used
+
+All eval runs and the manual evaluation above used `gpt-5.6-luna`, the default `CHAT_MODEL` and
+`JUDGE_MODEL`. On 16 Dec 2026 the OpenAI project behind the key we were given changed its allowed models
+more than once, and `gpt-5.6-luna` is no longer available to it. The live deployment now runs with
+`CHAT_MODEL=openai:gpt-6-luna` and `JUDGE_MODEL=openai:gpt-6-luna` set in the server's `.env`. No code
+changed. A smoke check on the live app after the switch (last week's Nadu price, sell-or-wait for
+Minneriya, the subsidy deadline) gave correct answers with the expected agents. The scored results in this
+report were not re-run on `gpt-6-luna`.
+
 ## Automated tests
 
 All four suites run in CI on every PR and pass on `main`. They use fakes (a scripted chat model, an
@@ -249,6 +259,9 @@ The first is a real gap in Case 4 ("saved only when stated" holds, but "saved wh
 
 ## Known gaps
 
+- **The live app runs a different model from the one we measured.** See [Model used](#model-used). The
+  routing and wording rules are in the prompts, not tied to one model, but the scores above are for
+  `gpt-5.6-luna`.
 - **The three manual misses above** are not fixed. They need a prompt change, a code check and new golden
   items, followed by a new baseline.
 - **Model-judgement variance.** Routing, saving and wording are model decisions, so the same question can
