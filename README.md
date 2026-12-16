@@ -5,6 +5,12 @@ specialists: weather and satellite evidence from FieldSat, cited answers from cu
 farm records, weekly rice prices from a market server, and an Advisory Agent that turns the evidence
 into one recommendation. Facts the farmer states about their farm are saved in Postgres.
 
+## Demo
+
+A 5 to 8 minute walkthrough of the deployed system: both extension cases, the market server failing and
+recovering, and a Langfuse trace. [Watch the demo video](https://drive.google.com/file/d/1NnK-dKIcUZueyLbbibFRq54BfNU5LRfM/view?usp=sharing)
+(Google Drive).
+
 ## Services
 
 `compose.yaml` runs five services:
