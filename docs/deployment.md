@@ -38,7 +38,7 @@ Copying the code from a checkout on your computer (run it in a bash shell, such 
 ```bash
 git fetch origin
 git -c core.autocrlf=false archive origin/main \
-  | ssh -i ~/.ssh/agrivibe-key.pem azureuser@48.198.73.164 "mkdir -p ~/agrivibes_extend && tar -x -C ~/agrivibes_extend"
+  | ssh -i ~/.ssh/agrivibe_key.pem azureuser@48.198.73.164 "mkdir -p ~/agrivibes_extend && tar -x -C ~/agrivibes_extend"
 ```
 
 The files must have Linux line endings (LF). `core.autocrlf=false` stops Git on Windows from converting
