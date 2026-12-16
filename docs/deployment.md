@@ -32,7 +32,7 @@ How the AWS steps in this guide map to Azure:
 | [Deploy key](#deploy-key) and [Clone](#clone) | No deploy key. The code is copied from a local checkout over SSH (below) |
 | [Update](#update) with `git pull` | Copy the code again the same way, then `docker compose up -d --build` |
 | [Teardown](#teardown) | Delete the resource group, which removes the VM, disk, NSG and public IP together |
-| [AWS Budget](#cost-control) | Cost Management → Budgets → Add, scoped to the subscription: monthly budget of **$15** with an email alert at 80% and 100% |
+| [AWS Budget](#cost-control) | Cost Management → Budgets → Add, scoped to the subscription: monthly budget of **$100** with an email alert at 80% and 100%. The `Standard_D2s_v5` VM costs about $3 a day, so $15 would alert within a week |
 
 Copying the code from a checkout on your computer (run it in a bash shell, such as Git Bash on Windows):
 
