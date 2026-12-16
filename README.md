@@ -31,8 +31,8 @@ it. See [docs/architecture.md](docs/architecture.md) for the diagram.
 
 ## Environment variables
 
-The root `.env` (copied from `.env.example`) is what Compose uses. Each service folder also has its own
-`.env.example` for running it on its own.
+Compose reads the root `.env`, which you copy from `.env.example`. Each service folder also has its own
+`.env.example` for running that service by itself.
 
 | Variable | Default | Read by | Notes |
 |---|---|---|---|
@@ -40,7 +40,7 @@ The root `.env` (copied from `.env.example`) is what Compose uses. Each service 
 | `PINECONE_API_KEY` | none (required) | backend | Knowledge search and reranking |
 | `COPERNICUS_CLIENT_ID`, `COPERNICUS_CLIENT_SECRET` | none | fieldsat | Required for live data; not needed with `fieldsat --demo` |
 | `MARKET_URL` | `http://127.0.0.1:8002/mcp` | backend | Compose sets `http://market-mcp:8002/mcp` |
-| `MARKET_CONNECT_TIMEOUT_S` | `5` | backend | Longest one attempt to reach the market server may take |
+| `MARKET_CONNECT_TIMEOUT_S` | `5` | backend | Maximum time for one attempt to reach the market server |
 | `FIELDSAT_URL` | `http://127.0.0.1:8001/mcp` | backend | Compose sets `http://fieldsat:8001/mcp` |
 | `DATABASE_URL` | empty | backend | Postgres URL for farmer facts. Empty keeps facts in memory (lost on restart). Compose builds it from the three `POSTGRES_` values |
 | `POSTGRES_USER` | `agrivibe` (in `.env.example`) | postgres, compose | Database user |
@@ -51,7 +51,7 @@ The root `.env` (copied from `.env.example`) is what Compose uses. Each service 
 | `LANGFUSE_ENVIRONMENT` | `development` | backend | Compose sets `production` |
 | `CHAT_MODEL`, `JUDGE_MODEL` | `openai:gpt-6-luna` | backend | The agents' model and the eval judge |
 | `DAILY_COST_LIMIT_USD` | `10` | backend | Estimated OpenAI spend per UTC day; `/chat` politely refuses once it is reached. `0` turns it off |
-| `MAX_CHATS_PER_HOUR` | `60` | backend | Chat turns one `user_id` may start per rolling hour. `0` turns it off |
+| `MAX_CHATS_PER_HOUR` | `60` | backend | How many chat turns one `user_id` may start in a rolling hour. `0` turns it off |
 | `INPUT_PRICE_PER_MILLION_USD`, `OUTPUT_PRICE_PER_MILLION_USD` | `0.50`, `2.00` | backend | Token prices for the spend estimate |
 | `MODERATION` | `true` | backend | `false` skips OpenAI input moderation |
 | `FRONTEND_PORT` | `7860` | compose | Host port for the frontend |
@@ -130,7 +130,7 @@ uv run python scripts/chat.py --user farmer-101 --forget
 
 ## Tests
 
-Four suites, none of which need keys or network:
+There are four suites, and none of them needs keys or network access:
 
 ```bash
 cd backend && uv run pytest
@@ -150,5 +150,5 @@ uv run python -m evals.gate
 
 ## Documentation
 
-See [docs/README.md](docs/README.md): architecture, the deployment guide, the extension design note and the
-evaluation results.
+[docs/README.md](docs/README.md) links to the architecture, the deployment guide, the extension design note
+and the evaluation results.

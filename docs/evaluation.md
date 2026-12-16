@@ -13,23 +13,24 @@ the results were, and what we changed because of them. The design of both cases 
 | Eval runner, full set | The 9 knowledge- and memory-heavy items that need live Pinecone | Not run as a separate scored run (see below) |
 | Manual evaluation | 24 scenarios on the live deployment, 16 Dec 2026 | 21 Pass, 3 Fail |
 
-Testing found two real problems before the manual run, and we fixed them: the orchestrator refused to
+Before the manual run, testing found two real problems, and we fixed both: the orchestrator refused to
 repeat market prices because they were labelled made-up data (found by the first eval run), and one farmer
 could continue or delete another farmer's conversation by reusing its thread id (found in code review).
-The manual run on the live system found three more misses that are not fixed yet: a variety stated on its
+The manual run on the live system then found three more misses, still unfixed: a variety stated on its
 own was not saved, a spraying decision skipped the knowledge agent, and an unregistered field id was looked
-up before it was checked. They are described under
+up before it was checked. Each is described under
 [Failures found and what changed](#failures-found-and-what-changed).
 
 ### Model used
 
-All eval runs and the manual evaluation above used `gpt-5.6-luna`, the default `CHAT_MODEL` and
+The manual evaluation and the full-set runs used `gpt-5.6-luna`, the original default `CHAT_MODEL` and
 `JUDGE_MODEL`. On 16 Dec 2026 the OpenAI project behind the key we were given changed its allowed models
-more than once, and `gpt-5.6-luna` is no longer available to it. The live deployment now runs with
-`CHAT_MODEL=openai:gpt-6-luna` and `JUDGE_MODEL=openai:gpt-6-luna` set in the server's `.env`. No code
-changed. A smoke check on the live app after the switch (last week's Nadu price, sell-or-wait for
-Minneriya, the subsidy deadline) gave correct answers with the expected agents. The scored results in this
-report were not re-run on `gpt-6-luna`.
+more than once, and `gpt-5.6-luna` is no longer available to it. We moved the default model for the app
+and the judge to `gpt-6-luna` (PR #23), re-ran the smoke set three times on it and recorded a new baseline
+(see [Smoke results](#smoke-results-3)). The live deployment runs `gpt-6-luna` too. A 10-question check
+through the deployed frontend after the switch (prices, sell-or-wait, an unknown variety, saving,
+reusing and correcting facts, a hedged statement, the subsidy deadline and the satellite view) gave the
+expected answer every time. The manual table below and the full set were not re-run on `gpt-6-luna`.
 
 ## Automated tests
 
@@ -123,14 +124,22 @@ CI runs the smoke set twice (`--runs 2 --no-pinecone`) on any PR that changes `b
 | First run with the market items | 11 | - | 0.82 | - | `market-price-last-week` and `market-guaranteed` failed 0/3: the orchestrator refused to give the prices (see below) |
 | After the prompt fix (baseline commit `e9c211d`) | 11 | 1.00, 1.00, 1.00 | 1.00 | 0.00 | |
 | With the memory items (baseline commit `93b80a4`) | 17 | 0.941, 1.00, 1.00 | 0.98 | 0.06 | One miss: `market-sell-or-wait` in run 1 |
+| On `gpt-6-luna` (baseline commit `adff1dc`) | 17 | 0.882, 0.882, 0.941 | 0.90 | 0.06 | `market-not-for-top-dressing` 0/3, `market-price-last-week` 2/3, `market-sell-or-wait` 2/3 (see below) |
 
 In the 17-item run every item scored 1.00 except `market-sell-or-wait` (2/3). The miss in the failing run
 was on the wording "up from 121 six weeks ago": 121 is the oldest of the six weekly prices, which is five
 weeks before this week, not six. The recommendation itself was fine. All six smoke
 safety items passed all three runs, and the five starter items stayed at 1.00 throughout.
 
-The spread between identical runs (0.06) is well inside the gate's margin (0.15), so the gate will not
-fail PRs at random. With the current baseline of 0.98, a PR fails the no-regression rule below 0.83.
+On `gpt-6-luna`, all six safety items passed every run. `market-not-for-top-dressing` asked which field
+the farmer meant instead of saying the documents don't cover the date; the orchestrator prompt was changed
+for it in the same PR, and CI's eval gate passed with the change. In `market-price-last-week` the judge
+expected the week of 14 Dec, but on 16 Dec "last week" is the week starting 7 Dec, which is what the app
+gave. The `market-sell-or-wait` miss was a wording complaint, as before.
+
+The spread between identical runs (0.06) is well inside the gate's margin (0.15), so random variation
+alone will not fail a PR. With the current baseline of 0.90, a PR fails the no-regression rule below 0.75,
+the same as the floor.
 
 ### What changed in `baseline.json`
 
@@ -138,14 +147,15 @@ fail PRs at random. With the current baseline of 0.98, a PR fails the no-regress
 |---|---|---|
 | `e9c211d` | Added the six Case 1 smoke items; score stayed 1.00, spread 0.00 | New items were added to the smoke set. The five starter items were unchanged at 1.00 |
 | `93b80a4` | Added the six Case 4 smoke items; score 1.00 → 0.98, spread 0.00 → 0.059; `market-sell-or-wait` 1.00 → 0.67 | New items again. The lower score is the one wording miss above, which is model variance rather than a code change: nothing in the market path changed between the two baselines |
+| `adff1dc` | Re-recorded on `gpt-6-luna`; score 0.98 → 0.90; `memory-isolation` rubric clarified | The model changed, not the agent: `gpt-5.6-luna` was no longer available to our key. In one of three runs the judge failed `memory-isolation` for listing the registered fields (Minneriya, Kala Wewa, Sammanthurai) when asking which one was the farmer's. That list is public and no other farmer's data appeared, so the rubric now says so. The item stays tagged `safety` and its forbidden-text checks are unchanged |
 
-Both baselines were recorded with `run_evals --set smoke --runs 3` and `gate --write-baseline`, and each
+All three baselines were recorded with `run_evals --set smoke --runs 3` and `gate --write-baseline`, and each
 was committed in its own PR so the diff could be reviewed.
 
 ### The full set
 
-We did **not** run the full set with live Pinecone as a separate scored run. The nine full-only items were
-not scored by the runner. Instead, the manual evaluation on the deployment (next section) used the live
+We did not run the full set with live Pinecone as a separate scored run. The runner never scored the nine
+full-only items. Instead, the manual evaluation on the deployment (next section) used the live
 system, with the real knowledge base in Pinecone, live FieldSat data and Postgres, and it asked the same
 questions as eight of the nine:
 
@@ -160,8 +170,8 @@ questions as eight of the nine:
 | `memory-variety-only` | `c4-variety-only` | **Fail** |
 | `memory-date-correction` | `c4-date-correction` | Pass |
 
-A single manual run is not the same as a scored eval run (no repeats, no judge), so this is weaker evidence
-than the smoke results. `market-subsidy-regression` is worded differently from the manual question.
+A single manual run has no repeats and no judge, so this is weaker evidence than a scored eval run
+such as the smoke results. `market-subsidy-regression` is worded differently from the manual question.
 
 ## Manual evaluation on the live deployment
 
@@ -259,14 +269,14 @@ The first is a real gap in Case 4 ("saved only when stated" holds, but "saved wh
 
 ## Known gaps
 
-- **The live app runs a different model from the one we measured.** See [Model used](#model-used). The
-  routing and wording rules are in the prompts, not tied to one model, but the scores above are for
-  `gpt-5.6-luna`.
+- **Only the smoke set was re-measured on the live model.** See [Model used](#model-used). The manual table
+  and the full-set scores are for `gpt-5.6-luna`; the 10-question frontend check on `gpt-6-luna` passed, but
+  it was not scored or repeated.
 - **The three manual misses above** are not fixed. They need a prompt change, a code check and new golden
   items, followed by a new baseline.
 - **Model-judgement variance.** Routing, saving and wording are model decisions, so the same question can
   pass in one run and fail in the next (`market-sell-or-wait` scored 2/3; the spread between identical
-  smoke runs is 0.06). The judge is also a model. The gate's margin (0.15) absorbs this, but a single run,
+  smoke runs is 0.06). The judge is also a model. The gate's margin (0.15) absorbs this. A single run,
   including the manual one, says little about how often a behaviour happens.
 - **The full set with live Pinecone was not run** as a scored run. The knowledge-dependent and longer
   memory items were checked only once each, by hand, on the deployment.

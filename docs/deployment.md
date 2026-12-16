@@ -1,11 +1,11 @@
 # Deploying AgriVibe on AWS EC2
 
-This guide deploys the full AgriVibe stack (frontend, backend, FieldSat, market-mcp and Postgres) on one
-EC2 instance with Docker Compose. It is written for someone doing it for the first time, from an empty
-AWS account to a working URL.
+This guide walks through deploying the full AgriVibe stack (frontend, backend, FieldSat, market-mcp and
+Postgres) on one EC2 instance with Docker Compose. It assumes you are doing this for the first time and
+takes you from an empty AWS account to a working URL.
 
-The result: the Gradio app at `http://<elastic-ip>:7860`, and nothing else reachable from the internet
-except SSH from your own IP.
+When you finish, the Gradio app is at `http://<elastic-ip>:7860`, and nothing else is reachable from the
+internet except SSH from your own IP.
 
 ## Where it is deployed
 
@@ -55,7 +55,7 @@ For the live deployment:
 - **Teardown:** after the assessment, delete the `agrivibe-rg` resource group. This removes the VM, disk,
   NSG and public IP together and stops all charges.
 
-If your home IP changes, SSH stops working: in the NSG, edit the SSH inbound rule and select
+If your home IP changes, SSH stops working. To fix it, edit the SSH inbound rule in the NSG and select
 **My IP address** as the source again.
 
 ## Prerequisites and accounts
@@ -77,7 +77,7 @@ repository's `.env` values.
 Set these up before you launch anything.
 
 - **OpenAI:** in the OpenAI dashboard, set a monthly budget on the project the key belongs to. A runaway
-  loop then stops at the limit instead of at your card's limit. This matters more than usual here: port
+  loop then stops at the limit instead of at your card's limit. It is especially important here because port
   7860 has no login, so anyone who finds the URL can chat, and every chat turn spends OpenAI credit.
 - **App limits:** the backend estimates its own OpenAI spend and stops answering for the rest of the UTC
   day once it reaches `DAILY_COST_LIMIT_USD` (default $10). Each `user_id` is also limited to
@@ -231,8 +231,8 @@ string unescaped; `openssl rand -hex 24` gives exactly that.
 
 Compose sets `DATABASE_URL`, `FIELDSAT_URL`, `MARKET_URL` and `LANGFUSE_ENVIRONMENT` for the backend
 itself, so don't put them in `.env`. Any other backend setting from `backend/.env.example` (for example
-`CHAT_MODEL` or `PINECONE_INDEX`) can be added to this `.env` if you need a non-default value; the
-backend and fieldsat containers read the whole file, postgres gets only the three `POSTGRES_` values, and
+`CHAT_MODEL` or `PINECONE_INDEX`) can be added to this `.env` if you need a non-default value. The
+backend and fieldsat containers read the whole file. Postgres gets only the three `POSTGRES_` values, and
 frontend and market-mcp get none of it.
 
 Rules:
@@ -319,7 +319,7 @@ Expected: the connection **fails** or times out. Port 7860 should succeed with t
 ### Manual evaluation (optional)
 
 The manual scenarios in `backend/scripts/manual_scenarios.json` can be run against the deployed backend.
-They call the real models, so they spend OpenAI credit, and they only read, save or delete the facts of their
+They call the real models, so they spend OpenAI credit. They only read, save or delete the facts of their
 own scenario farmers (`farmer-101` to `farmer-104`, `farmer-201`, `farmer-301`, `farmer-302`), never the
 browser's `farmer-001`. The container's `/app` folder is read-only for the app user, so write the table to `/tmp` and copy it out:
 
